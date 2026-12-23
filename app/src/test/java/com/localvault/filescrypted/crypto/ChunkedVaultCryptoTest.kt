@@ -113,7 +113,7 @@ class ChunkedVaultCryptoTest {
             raf.setLength(raf.length() - 20L)
         }
 
-        assertThrows(IllegalStateException::class.java) {
+        assertThrows(IllegalArgumentException::class.java) {
             ChunkedVaultCrypto.decryptToBytes(encryptedFile, key)
         }
     }
@@ -175,6 +175,46 @@ class ChunkedVaultCryptoTest {
                     checks >= 2
                 }
             )
+        }
+    }
+
+    @Test
+    fun headerValidation_rejectsOverflowLength_and_nonzeroReservedBytes() {
+        val key = randomKey()
+        val encryptedFile = File(tempFolder.root, "bad_header.fcv")
+        ChunkedVaultCrypto.encryptStream(ByteArrayInputStream(randomBytes(128)), encryptedFile, key)
+
+        // Flip reserved byte at offset 40 -> must be rejected.
+        RandomAccessFile(encryptedFile, "rw").use { raf ->
+            raf.seek(40L)
+            raf.writeByte(0x01)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ChunkedVaultCrypto.decryptToBytes(encryptedFile, key)
+        }
+
+        // Restore reserved byte and inject near-Long.MAX_VALUE plaintextLength -> must be rejected before overflow.
+        RandomAccessFile(encryptedFile, "rw").use { raf ->
+            raf.seek(40L)
+            raf.writeByte(0x00)
+            raf.seek(10L)
+            raf.writeLong(Long.MAX_VALUE - 10L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ChunkedVaultCrypto.decryptToBytes(encryptedFile, key)
+        }
+    }
+
+    @Test
+    fun readAt_rejectsNegativeLength() {
+        val key = randomKey()
+        val encryptedFile = File(tempFolder.root, "neg_len.fcv")
+        ChunkedVaultCrypto.encryptStream(ByteArrayInputStream(randomBytes(256)), encryptedFile, key)
+
+        ChunkedVaultCrypto.RandomAccessReader(encryptedFile, key).use { reader ->
+            assertThrows(IllegalArgumentException::class.java) {
+                reader.readAt(0L, ByteArray(16), 0, -4)
+            }
         }
     }
 }

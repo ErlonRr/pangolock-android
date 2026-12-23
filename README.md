@@ -2,7 +2,7 @@
 
 **A zero-network, offline-first encrypted local vault for Android with integrated RAM-only audio, video, and image playback.**
 
-![Version](https://img.shields.io/badge/version-1.0.0-2DD4BF)
+![Version](https://img.shields.io/badge/version-1.1.0-2DD4BF)
 ![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4)
@@ -19,10 +19,11 @@
 It is built specifically for users who do **not** want to trust third-party gallery/vault apps with cloud sync, analytics, ads, or opaque native SDKs:
 
 - **Zero network capability** — `android.permission.INTERNET` and `android.permission.ACCESS_NETWORK_STATE` are explicitly stripped via `tools:node="remove"` in the manifest.
+- **Zero exported receivers & zero Play Services font IPC** — `EmojiCompatInitializer`, `ProfileInstallerInitializer`, and `ProfileInstallReceiver` are stripped from the merged manifest.
 - **Zero analytics, ads, or third-party SDKs** — depends exclusively on official AndroidX / Google libraries (`Compose`, `Media3`, `Biometric`, `Lifecycle`, `AppCompat`, `Core`) and `JUnit` for unit tests.
 - **No cloud backup leakage** — `android:allowBackup="false"` plus explicit `dataExtractionRules` and `fullBackupContent` excluding every domain.
-- **100% internal media playback** — video, audio, and images are decrypted directly into RAM and never handed off to external apps, cache folders, or the system gallery.
-- **Screen protection** — `FLAG_SECURE` blocks screenshots, screen recording, and app-switcher thumbnails.
+- **OS & Google side-channel hardening** — incognito keyboard (`IME_FLAG_NO_PERSONALIZED_LEARNING`), `OutlinedSecureTextField` (no clipboard copy/cut even when revealed), Autofill/ContentCapture/Assistant/Accessibility scraping blocked, `allowAudioPlaybackCapture="false"`, `SurfaceView.setSecure(true)`, and `FLAG_SECURE`.
+- **R8 release hardening** — `isMinifyEnabled = true` and `isShrinkResources = true` enabled for release builds.
 
 > **Language note:** The cryptographic engine, codebase, and documentation are in English. The current Android UI copy is in Italian (`v1.0.0`).
 
@@ -71,7 +72,7 @@ All cryptographic primitives use standard JVM/Android APIs (`javax.crypto`, `jav
 
 ```text
 Master Password
-   └─ PBKDF2-HMAC-SHA256 (210,000 iterations, 32-byte random salt)
+   └─ PBKDF2-HMAC-SHA256 (600,000 iterations for new/rotated keys; 210,000 legacy read support)
         └─ Key Encryption Key (KEK, 256-bit)
              └─ AES-256-GCM (12-byte random IV, AAD = "FCV1_MVK_PWD")
                   └─ Master Vault Key (MVK, 256-bit random)

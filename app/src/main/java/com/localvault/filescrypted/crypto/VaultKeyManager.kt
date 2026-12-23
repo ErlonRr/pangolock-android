@@ -10,8 +10,8 @@ import javax.crypto.Cipher
 /**
  * Manages vault_header.json inside private app storage (filesDir/vault/).
  * Stores the 256-bit Master Vault Key (MVK) wrapped with:
- * 1) A KEK derived from the user's Master Password via PBKDF2-HMAC-SHA256 (210,000 iterations) + AES-256-GCM.
- * 2) Optionally, an AndroidKeyStore AES-256-GCM key gated by BiometricPrompt.
+ * 1) A KEK derived from the user's Master Password via PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM.
+ * 2) Optionally, an authentication-required AndroidKeyStore AES-256-GCM key gated by BiometricPrompt.
  *
  * The plaintext password and MVK are never persisted to disk.
  */
@@ -25,21 +25,22 @@ class VaultKeyManager(context: Context) {
     fun isBiometricEnabled(): Boolean {
         if (!headerFile.exists()) return false
         val json = readHeader()
-        return json.has(KEY_BIO_WRAPPED_MVK) && json.has(KEY_BIO_IV)
+        if (!json.has(KEY_BIO_WRAPPED_MVK) || !json.has(KEY_BIO_IV)) return false
+        // Legacy unauthenticated modes (BIOMETRIC_WEAK_GATED / DEVICE_CREDENTIAL_GATED) are no longer accepted.
+        val rawMode = json.optString(KEY_BIO_MODE, BiometricMode.STRONG_CRYPTO.name)
+        return rawMode == BiometricMode.STRONG_CRYPTO.name ||
+            rawMode == BiometricMode.DEVICE_CREDENTIAL_HARDWARE.name
     }
 
     fun getBiometricMode(): BiometricMode? {
         if (!isBiometricEnabled()) return null
-        val json = readHeader()
-        val raw = json.optString(KEY_BIO_MODE, "")
-        if (raw.isEmpty()) return BiometricMode.STRONG_CRYPTO
-        return runCatching { BiometricMode.valueOf(raw) }.getOrDefault(BiometricMode.STRONG_CRYPTO)
+        val raw = readHeader().optString(KEY_BIO_MODE, BiometricMode.STRONG_CRYPTO.name)
+        return runCatching { BiometricMode.valueOf(raw) }.getOrNull()
     }
 
     fun getBiometricIv(): ByteArray? {
         if (!headerFile.exists()) return null
-        val json = readHeader()
-        val encoded = json.optString(KEY_BIO_IV, "")
+        val encoded = readHeader().optString(KEY_BIO_IV, "")
         return if (encoded.isEmpty()) null else decodeBase64(encoded)
     }
 
@@ -69,13 +70,18 @@ class VaultKeyManager(context: Context) {
             password.fill('\u0000')
             return null
         }
-        val wrapped = readWrappedPasswordKey(readHeader())
-        return VaultHeaderCrypto.unwrapMasterKeyWithPassword(wrapped, password)
+        return try {
+            val wrapped = readWrappedPasswordKey(readHeader())
+            VaultHeaderCrypto.unwrapMasterKeyWithPassword(wrapped, password)
+        } catch (_: Exception) {
+            password.fill('\u0000')
+            null
+        }
     }
 
     /**
      * Re-wraps the existing Master Vault Key with [newPassword] without re-encrypting
-     * any vault blobs. Preserves existing biometric unlock bindings.
+     * vault blobs. Revokes existing biometric bindings so the user re-enrolls explicitly.
      */
     fun changeMasterPassword(currentPassword: CharArray, newPassword: CharArray): Boolean {
         if (!headerFile.exists()) {
@@ -98,15 +104,20 @@ class VaultKeyManager(context: Context) {
         json.put(KEY_SALT, encodeBase64(newWrapped.salt))
         json.put(KEY_PWD_IV, encodeBase64(newWrapped.iv))
         json.put(KEY_PWD_WRAPPED_MVK, encodeBase64(newWrapped.wrappedMvk))
+        // Revoke old biometric bindings on password change.
+        stripBiometricFields(json)
         writeHeaderAtomic(json)
+        BiometricKeyWrapper.deleteAllKeys()
         return true
     }
 
     fun enableBiometricStrong(masterKey: ByteArray, encryptCipher: Cipher) {
         require(masterKey.size == VaultSession.KEY_SIZE_BYTES) { "Chiave master non valida." }
+        encryptCipher.updateAAD(BiometricKeyWrapper.BIO_AAD)
         val wrapped = encryptCipher.doFinal(masterKey)
         val iv = encryptCipher.iv
         val json = readHeader().apply {
+            put(KEY_BIO_VERSION, CURRENT_BIO_VERSION)
             put(KEY_BIO_MODE, BiometricMode.STRONG_CRYPTO.name)
             put(KEY_BIO_WRAPPED_MVK, encodeBase64(wrapped))
             put(KEY_BIO_IV, encodeBase64(iv))
@@ -114,11 +125,12 @@ class VaultKeyManager(context: Context) {
         writeHeaderAtomic(json)
     }
 
-    fun enableBiometricGated(masterKey: ByteArray, mode: BiometricMode) {
+    fun enableDeviceCredentialHardware(masterKey: ByteArray) {
         require(masterKey.size == VaultSession.KEY_SIZE_BYTES) { "Chiave master non valida." }
-        val (wrapped, iv) = BiometricKeyWrapper.wrapWithGatedKey(masterKey)
+        val (wrapped, iv) = BiometricKeyWrapper.wrapWithDeviceCredentialKey(masterKey)
         val json = readHeader().apply {
-            put(KEY_BIO_MODE, mode.name)
+            put(KEY_BIO_VERSION, CURRENT_BIO_VERSION)
+            put(KEY_BIO_MODE, BiometricMode.DEVICE_CREDENTIAL_HARDWARE.name)
             put(KEY_BIO_WRAPPED_MVK, encodeBase64(wrapped))
             put(KEY_BIO_IV, encodeBase64(iv))
         }
@@ -131,20 +143,23 @@ class VaultKeyManager(context: Context) {
         val wrappedEncoded = json.optString(KEY_BIO_WRAPPED_MVK, "")
         if (wrappedEncoded.isEmpty()) return null
         return try {
+            if (json.optInt(KEY_BIO_VERSION, 1) >= CURRENT_BIO_VERSION) {
+                decryptCipher.updateAAD(BiometricKeyWrapper.BIO_AAD)
+            }
             decryptCipher.doFinal(decodeBase64(wrappedEncoded))
         } catch (_: Exception) {
             null
         }
     }
 
-    fun unlockWithBiometricGated(): ByteArray? {
+    fun unlockWithDeviceCredentialHardware(): ByteArray? {
         if (!headerFile.exists()) return null
         val json = readHeader()
         val wrappedEncoded = json.optString(KEY_BIO_WRAPPED_MVK, "")
         val ivEncoded = json.optString(KEY_BIO_IV, "")
         if (wrappedEncoded.isEmpty() || ivEncoded.isEmpty()) return null
         return try {
-            BiometricKeyWrapper.unwrapWithGatedKey(
+            BiometricKeyWrapper.unwrapWithDeviceCredentialKey(
                 wrapped = decodeBase64(wrappedEncoded),
                 iv = decodeBase64(ivEncoded)
             )
@@ -155,33 +170,19 @@ class VaultKeyManager(context: Context) {
 
     fun disableBiometric() {
         if (headerFile.exists()) {
-            val json = readHeader().apply {
-                remove(KEY_BIO_MODE)
-                remove(KEY_BIO_WRAPPED_MVK)
-                remove(KEY_BIO_IV)
-            }
+            val json = readHeader()
+            stripBiometricFields(json)
             writeHeaderAtomic(json)
         }
         BiometricKeyWrapper.deleteAllKeys()
     }
 
-    /**
-     * Exports a portable copy of vault_header.json stripped of device-local AndroidKeyStore
-     * biometric bindings, suitable for restoring onto another phone or fresh reinstall.
-     */
     fun exportPortableHeaderJson(): String {
-        val json = readHeader().apply {
-            remove(KEY_BIO_MODE)
-            remove(KEY_BIO_WRAPPED_MVK)
-            remove(KEY_BIO_IV)
-        }
+        val json = readHeader()
+        stripBiometricFields(json)
         return json.toString(2)
     }
 
-    /**
-     * Verifies [password] against a backup header JSON text without modifying local storage.
-     * Returns the unwrapped MVK on success, or null if the password is wrong or header is invalid.
-     */
     fun verifyPasswordAgainstHeaderJson(headerJsonText: String, password: CharArray): ByteArray? {
         return try {
             val wrapped = readWrappedPasswordKey(JSONObject(headerJsonText))
@@ -192,24 +193,33 @@ class VaultKeyManager(context: Context) {
         }
     }
 
-    /**
-     * Installs a portable backup header into local vault storage, stripping any biometric fields.
-     */
     fun installPortableHeaderJson(headerJsonText: String) {
-        val json = JSONObject(headerJsonText).apply {
-            remove(KEY_BIO_MODE)
-            remove(KEY_BIO_WRAPPED_MVK)
-            remove(KEY_BIO_IV)
-        }
+        val json = JSONObject(headerJsonText)
+        // Validate KDF parameters before persisting any backup header locally.
+        readWrappedPasswordKey(json)
+        stripBiometricFields(json)
         writeHeaderAtomic(json)
     }
 
-    private fun readWrappedPasswordKey(json: JSONObject): WrappedPasswordKey = WrappedPasswordKey(
-        iterations = json.getInt(KEY_KDF_ITERATIONS),
-        salt = decodeBase64(json.getString(KEY_SALT)),
-        iv = decodeBase64(json.getString(KEY_PWD_IV)),
-        wrappedMvk = decodeBase64(json.getString(KEY_PWD_WRAPPED_MVK))
-    )
+    private fun stripBiometricFields(json: JSONObject) {
+        json.remove(KEY_BIO_VERSION)
+        json.remove(KEY_BIO_MODE)
+        json.remove(KEY_BIO_WRAPPED_MVK)
+        json.remove(KEY_BIO_IV)
+    }
+
+    private fun readWrappedPasswordKey(json: JSONObject): WrappedPasswordKey {
+        val iterations = json.getInt(KEY_KDF_ITERATIONS)
+        require(iterations in VaultHeaderCrypto.MIN_ALLOWED_ITERATIONS..VaultHeaderCrypto.MAX_ALLOWED_ITERATIONS) {
+            "Parametro kdfIterations fuori intervallo di sicurezza: $iterations"
+        }
+        return WrappedPasswordKey(
+            iterations = iterations,
+            salt = decodeBase64(json.getString(KEY_SALT)),
+            iv = decodeBase64(json.getString(KEY_PWD_IV)),
+            wrappedMvk = decodeBase64(json.getString(KEY_PWD_WRAPPED_MVK))
+        )
+    }
 
     private fun readHeader(): JSONObject = JSONObject(headerFile.readText(Charsets.UTF_8))
 
@@ -238,13 +248,15 @@ class VaultKeyManager(context: Context) {
     private fun decodeBase64(encoded: String): ByteArray = Base64.decode(encoded, Base64.NO_WRAP)
 
     companion object {
-        const val MIN_PASSWORD_LENGTH = 6
+        const val MIN_PASSWORD_LENGTH = 8
+        private const val CURRENT_BIO_VERSION = 2
 
         private const val KEY_VERSION = "version"
         private const val KEY_KDF_ITERATIONS = "kdfIterations"
         private const val KEY_SALT = "salt"
         private const val KEY_PWD_IV = "pwdIv"
         private const val KEY_PWD_WRAPPED_MVK = "pwdWrappedMvk"
+        private const val KEY_BIO_VERSION = "bioVersion"
         private const val KEY_BIO_MODE = "bioMode"
         private const val KEY_BIO_WRAPPED_MVK = "bioWrappedMvk"
         private const val KEY_BIO_IV = "bioIv"

@@ -4,7 +4,8 @@
 
 | Version | Supported |
 |---------|-----------|
-| 1.0.x   | Yes       |
+| 1.1.x   | Yes       |
+| 1.0.x   | Upgrade to 1.1.0 |
 
 ## Security Design Summary
 
@@ -12,11 +13,11 @@
 - **No Cloud Backups**: `android:allowBackup="false"` is combined with strict `data_extraction_rules.xml` and `backup_rules.xml` exclusions.
 - **No Third-Party SDKs**: Only official AndroidX / Google libraries (`Compose`, `Media3`, `Biometric`, `Lifecycle`, `AppCompat`, `Core`) are compiled into the app.
 - **Authenticated Chunked Encryption (`FCV1`)**:
-  - Key derivation: `PBKDF2WithHmacSHA256` (210,000 iterations, 32-byte random salt) -> AES-256-GCM wrapped 256-bit Master Vault Key (MVK).
+  - Key derivation: `PBKDF2WithHmacSHA256` (`600,000` iterations for new/rotated keys; bounds-checked `210,000..2,000,000` for legacy `v1.0.0` compatibility, 32-byte random salt) -> AES-256-GCM wrapped 256-bit Master Vault Key (MVK).
   - Per-file keys: `HMAC-SHA256(MVK, fileSalt || "FCV1-FEK")`.
   - Chunk encryption: 64 KiB AES-256-GCM chunks with unique 12-byte nonces (`noncePrefix || chunkIndex`) and 13-byte authenticated AAD (`"FCV1" || chunkIndex || isFinal`).
-- **RAM-Only Playback**: Video, audio, and images are decrypted exclusively in memory; no plaintext temporary files are written to disk or cache directories.
-- **Window Protection**: `FLAG_SECURE` prevents screenshots, screen recording, and recent-apps preview capture.
+- **Hardware-Authenticated Biometrics**: Requires `BIOMETRIC_STRONG` (`CryptoObject`, `StrongBox` with TEE fallback, `setUnlockedDeviceRequired(true)`, GCM AAD `"FCV1_MVK_BIO"`) or API 30+ hardware-gated `DEVICE_CREDENTIAL`. Unauthenticated fallback keys are disallowed.
+- **Android / Google Side-Channel Protections**: `IME_FLAG_NO_PERSONALIZED_LEARNING` on all text inputs, `OutlinedSecureTextField` (anti-clipboard), Autofill/ContentCapture/Assistant/non-tool Accessibility blocked, `allowAudioPlaybackCapture="false"` + `ALLOW_CAPTURE_BY_NONE`, `SurfaceView.setSecure(true)`, `FLAG_SECURE`, `EmojiCompatInitializer` and `ProfileInstallReceiver` stripped, `taskAffinity=""` + `singleTop`, and R8 minification enabled in release builds.
 
 ## Verifying a Build
 

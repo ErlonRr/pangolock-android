@@ -1,9 +1,11 @@
 package com.localvault.filescrypted.crypto
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.security.SecureRandom
 
@@ -14,12 +16,17 @@ class VaultHeaderCryptoTest {
     private fun randomKey(): ByteArray = ByteArray(VaultSession.KEY_SIZE_BYTES).also { random.nextBytes(it) }
 
     @Test
-    fun wrapAndUnwrap_roundTrip_returnsExactMasterKey() {
+    fun defaultIterations_meetsOwaspRecommendation() {
+        assertEquals(600_000, VaultHeaderCrypto.DEFAULT_PBKDF2_ITERATIONS)
+    }
+
+    @Test
+    fun wrapAndUnwrap_roundTrip_acceptsLegacy210kIterations() {
         val mvk = randomKey()
         val wrapped = VaultHeaderCrypto.wrapMasterKeyWithPassword(
             mvk = mvk,
             password = "vecchiaPassword!".toCharArray(),
-            iterations = 10_000
+            iterations = VaultHeaderCrypto.MIN_ALLOWED_ITERATIONS
         )
 
         val unwrapped = VaultHeaderCrypto.unwrapMasterKeyWithPassword(
@@ -37,20 +44,45 @@ class VaultHeaderCryptoTest {
     }
 
     @Test
+    fun kdfIterationBounds_rejectDowngradeAndDos() {
+        val mvk = randomKey()
+        assertThrows(IllegalArgumentException::class.java) {
+            VaultHeaderCrypto.wrapMasterKeyWithPassword(mvk, "password123".toCharArray(), iterations = 1)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VaultHeaderCrypto.wrapMasterKeyWithPassword(
+                mvk,
+                "password123".toCharArray(),
+                iterations = Int.MAX_VALUE
+            )
+        }
+
+        val valid = VaultHeaderCrypto.wrapMasterKeyWithPassword(
+            mvk = mvk,
+            password = "password123".toCharArray(),
+            iterations = VaultHeaderCrypto.MIN_ALLOWED_ITERATIONS
+        )
+        val downgraded = valid.copy(iterations = 1)
+        assertNull(VaultHeaderCrypto.unwrapMasterKeyWithPassword(downgraded, "password123".toCharArray()))
+
+        val dos = valid.copy(iterations = Int.MAX_VALUE)
+        assertNull(VaultHeaderCrypto.unwrapMasterKeyWithPassword(dos, "password123".toCharArray()))
+    }
+
+    @Test
     fun rewrapMasterKeyWithNewPassword_preservesMvk_rejectsOld_andRotatesSaltIv() {
         val mvk = randomKey()
         val initialWrapped = VaultHeaderCrypto.wrapMasterKeyWithPassword(
             mvk = mvk,
             password = "vecchiaPassword!".toCharArray(),
-            iterations = 10_000
+            iterations = VaultHeaderCrypto.MIN_ALLOWED_ITERATIONS
         )
 
-        // Wrong current password must fail without producing a wrapped key.
         val rejected = VaultHeaderCrypto.rewrapMasterKeyWithNewPassword(
             currentWrapped = initialWrapped,
             currentPassword = "sbagliata".toCharArray(),
             newPassword = "nuovaPassword2026!".toCharArray(),
-            newIterations = 10_000
+            newIterations = VaultHeaderCrypto.MIN_ALLOWED_ITERATIONS
         )
         assertNull(rejected)
 
@@ -58,22 +90,19 @@ class VaultHeaderCryptoTest {
             currentWrapped = initialWrapped,
             currentPassword = "vecchiaPassword!".toCharArray(),
             newPassword = "nuovaPassword2026!".toCharArray(),
-            newIterations = 10_000
+            newIterations = VaultHeaderCrypto.MIN_ALLOWED_ITERATIONS
         )
         assertNotNull(rotated)
         rotated!!
 
-        // Salt, IV, and ciphertext must all rotate.
         assertFalse(initialWrapped.salt.contentEquals(rotated.salt))
         assertFalse(initialWrapped.iv.contentEquals(rotated.iv))
         assertFalse(initialWrapped.wrappedMvk.contentEquals(rotated.wrappedMvk))
 
-        // Old password must no longer unlock the rotated header.
         assertNull(
             VaultHeaderCrypto.unwrapMasterKeyWithPassword(rotated, "vecchiaPassword!".toCharArray())
         )
 
-        // New password must unlock the exact same 32-byte MVK (so 50 GB blobs stay readable).
         val unlockedMvk = VaultHeaderCrypto.unwrapMasterKeyWithPassword(
             rotated,
             "nuovaPassword2026!".toCharArray()

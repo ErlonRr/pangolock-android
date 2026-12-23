@@ -1,9 +1,14 @@
 package com.localvault.filescrypted
 
+import android.app.assist.AssistContent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -38,6 +43,7 @@ import com.localvault.filescrypted.ui.VaultSetupScreen
 import com.localvault.filescrypted.ui.VaultUnlockScreen
 import com.localvault.filescrypted.ui.VaultViewModel
 import com.localvault.filescrypted.ui.VideoPlayerDialog
+import com.localvault.filescrypted.ui.WithIncognitoKeyboard
 
 class MainActivity : AppCompatActivity() {
 
@@ -46,11 +52,12 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingExportItem: VaultItem? = null
     private var pendingExportFolder: VaultFolder? = null
+    private var activeBiometricPrompt: Boolean = false
 
     private val pickDocumentsLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         if (uris.isNotEmpty()) {
             viewModel.importUris(uris)
         }
@@ -59,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private val pickFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         if (treeUri != null) {
             viewModel.importFolderTree(treeUri)
         }
@@ -68,7 +75,7 @@ class MainActivity : AppCompatActivity() {
     private val backupFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         if (treeUri != null) {
             viewModel.startEncryptedBackup(treeUri)
         }
@@ -77,7 +84,7 @@ class MainActivity : AppCompatActivity() {
     private val restoreFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         if (treeUri != null) {
             viewModel.inspectBackupForRestore(treeUri)
         }
@@ -86,7 +93,7 @@ class MainActivity : AppCompatActivity() {
     private val exportFileLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("*/*")
     ) { destUri ->
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         val item = pendingExportItem
         pendingExportItem = null
         if (destUri != null && item != null) {
@@ -97,7 +104,7 @@ class MainActivity : AppCompatActivity() {
     private val exportFolderLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         val folder = pendingExportFolder
         pendingExportFolder = null
         if (treeUri != null && folder != null) {
@@ -108,8 +115,16 @@ class MainActivity : AppCompatActivity() {
     private val enrollSettingsLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        viewModel.isSystemPromptOpen = false
+        viewModel.markSystemPromptClosed()
         resumeTick.intValue += 1
+    }
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                viewModel.onScreenOff()
+            }
+        }
     }
 
     private val processObserver = object : DefaultLifecycleObserver {
@@ -130,151 +145,172 @@ class MainActivity : AppCompatActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
+        // Block Google Autofill, Android System Intelligence (ContentCapture), and non-tool Accessibility scraping.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.decorView.importantForContentCapture =
+                View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+        }
+
         enableEdgeToEdge()
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver)
+        ContextCompat.registerReceiver(
+            this,
+            screenOffReceiver,
+            IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
 
         setContent {
-            FilesCryptedTheme {
-                val uiState by viewModel.uiState.collectAsState()
-                val playbackState by viewModel.playbackState.collectAsState()
-                val currentTick by resumeTick
-                val biometricAvailability = remember(currentTick) {
-                    BiometricHelper.checkAvailability(this)
-                }
-
-                // Keep screen awake during large (multi-GB) import/backup/restore/export transfers.
-                val isTransferActive = uiState.transferProgress != null
-                LaunchedEffect(isTransferActive) {
-                    if (isTransferActive) {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
-                }
-
-                when (uiState.authState) {
-                    VaultAuthState.SETUP -> {
-                        VaultSetupScreen(
-                            isBusy = uiState.isBusy,
-                            errorMessage = uiState.authError,
-                            transferProgress = uiState.transferProgress,
-                            pendingRestore = uiState.pendingRestore,
-                            restoreError = uiState.restoreError,
-                            onCreateVault = viewModel::createVault,
-                            onPickRestoreBackup = ::launchRestorePicker,
-                            onConfirmRestore = viewModel::confirmRestoreWithPassword,
-                            onDismissRestore = viewModel::dismissPendingRestore,
-                            onCancelTransfer = viewModel::cancelActiveTransfer
-                        )
+            WithIncognitoKeyboard {
+                FilesCryptedTheme {
+                    val uiState by viewModel.uiState.collectAsState()
+                    val playbackState by viewModel.playbackState.collectAsState()
+                    val currentTick by resumeTick
+                    val biometricAvailability = remember(currentTick) {
+                        BiometricHelper.checkAvailability(this)
                     }
 
-                    VaultAuthState.LOCKED -> {
-                        VaultUnlockScreen(
-                            isBusy = uiState.isBusy,
-                            errorMessage = uiState.authError,
-                            canUseBiometric = uiState.isBiometricEnabled &&
-                                biometricAvailability is BiometricAvailability.Available,
-                            autoPromptBiometric = uiState.autoPromptBiometric,
-                            onUnlockPassword = viewModel::unlockWithPassword,
-                            onUnlockBiometric = ::launchBiometricUnlock
-                        )
-                    }
-
-                    VaultAuthState.UNLOCKED -> {
-                        if (uiState.isSettingsOpen) {
-                            BackHandler {
-                                viewModel.setSettingsOpen(false)
-                            }
-                            SettingsScreen(
-                                totalStorageBytes = uiState.totalStorageBytes,
-                                totalFolderCount = uiState.totalFolderCount,
-                                totalItemCount = uiState.totalItemCount,
-                                isBiometricEnabled = uiState.isBiometricEnabled,
-                                autoPromptBiometric = uiState.autoPromptBiometric,
-                                autoLockDelaySeconds = uiState.autoLockDelaySeconds,
-                                biometricAvailability = biometricAvailability,
-                                biometricStatusError = uiState.biometricStatusError,
-                                isBusy = uiState.isBusy,
-                                isTransferActive = isTransferActive,
-                                passwordChangeError = uiState.passwordChangeError,
-                                passwordChangeSuccess = uiState.passwordChangeSuccess,
-                                statusMessage = uiState.statusMessage,
-                                onBack = { viewModel.setSettingsOpen(false) },
-                                onToggleBiometric = { enable ->
-                                    if (enable) launchBiometricEnrollment() else viewModel.disableBiometric()
-                                },
-                                onToggleAutoPromptBiometric = viewModel::setAutoPromptBiometric,
-                                onSelectAutoLockDelay = viewModel::setAutoLockDelaySeconds,
-                                onOpenBiometricSettings = ::openBiometricSystemSettings,
-                                onChangeMasterPassword = viewModel::changeMasterPassword,
-                                onClearPasswordChangeState = viewModel::clearPasswordChangeState,
-                                onStartEncryptedBackup = {
-                                    viewModel.setSettingsOpen(false)
-                                    window.decorView.post { launchBackupPicker() }
-                                },
-                                onConsumeStatusMessage = viewModel::consumeStatusMessage
-                            )
+                    // Keep screen awake during large (multi-GB) import/backup/restore/export transfers.
+                    val isTransferActive = uiState.transferProgress != null
+                    LaunchedEffect(isTransferActive) {
+                        if (isTransferActive) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                         } else {
-                            BackHandler(enabled = uiState.currentFolderId != null) {
-                                viewModel.navigateUp()
-                            }
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                    }
 
-                            VaultHomeScreen(
-                                uiState = uiState,
-                                playbackState = playbackState,
-                                onNavigateUp = { viewModel.navigateUp() },
-                                onOpenFolder = viewModel::openFolder,
-                                onSelectFilter = viewModel::selectFilter,
-                                onToggleSearch = viewModel::toggleSearch,
-                                onSearchQueryChange = viewModel::updateSearchQuery,
-                                onOpenSettings = { viewModel.setSettingsOpen(true) },
-                                onLockVault = viewModel::lockVault,
-                                onCreateFolder = viewModel::createFolder,
-                                onRenameFolder = viewModel::renameFolder,
-                                onDeleteFolder = viewModel::deleteFolder,
-                                onExportFolder = ::launchExportFolderPicker,
-                                onImportFiles = ::launchFilePicker,
-                                onImportFolder = ::launchFolderPicker,
-                                onOpenItem = viewModel::openItem,
-                                onRenameItem = viewModel::renameItem,
-                                onExportItem = ::launchExportFilePicker,
-                                onDeleteItem = viewModel::deleteItem,
-                                onCancelTransfer = viewModel::cancelActiveTransfer,
-                                onExpandAudioPlayer = { viewModel.setAudioSheetExpanded(true) },
-                                onTogglePlayPause = viewModel.playerController::togglePlayPause,
-                                onStopAudio = viewModel.playerController::stopAndClear,
-                                onConsumeStatusMessage = viewModel::consumeStatusMessage
+                    when (uiState.authState) {
+                        VaultAuthState.SETUP -> {
+                            VaultSetupScreen(
+                                isBusy = uiState.isBusy,
+                                errorMessage = uiState.authError,
+                                transferProgress = uiState.transferProgress,
+                                pendingRestore = uiState.pendingRestore,
+                                restoreError = uiState.restoreError,
+                                onCreateVault = viewModel::createVault,
+                                onPickRestoreBackup = ::launchRestorePicker,
+                                onConfirmRestore = viewModel::confirmRestoreWithPassword,
+                                onDismissRestore = viewModel::dismissPendingRestore,
+                                onCancelTransfer = viewModel::cancelActiveTransfer
                             )
+                        }
 
-                            uiState.activeVideoItem?.let { videoItem ->
-                                VideoPlayerDialog(
-                                    item = videoItem,
-                                    player = viewModel.playerController.player,
+                        VaultAuthState.LOCKED -> {
+                            VaultUnlockScreen(
+                                isBusy = uiState.isBusy,
+                                errorMessage = uiState.authError,
+                                canUseBiometric = uiState.isBiometricEnabled &&
+                                    biometricAvailability is BiometricAvailability.Available,
+                                autoPromptBiometric = uiState.autoPromptBiometric,
+                                onUnlockPassword = viewModel::unlockWithPassword,
+                                onUnlockBiometric = ::launchBiometricUnlock
+                            )
+                        }
+
+                        VaultAuthState.UNLOCKED -> {
+                            if (uiState.isSettingsOpen) {
+                                BackHandler {
+                                    viewModel.setSettingsOpen(false)
+                                }
+                                SettingsScreen(
+                                    totalStorageBytes = uiState.totalStorageBytes,
+                                    totalFolderCount = uiState.totalFolderCount,
+                                    totalItemCount = uiState.totalItemCount,
+                                    isBiometricEnabled = uiState.isBiometricEnabled,
+                                    autoPromptBiometric = uiState.autoPromptBiometric,
+                                    autoLockDelaySeconds = uiState.autoLockDelaySeconds,
+                                    biometricAvailability = biometricAvailability,
+                                    biometricStatusError = uiState.biometricStatusError,
+                                    isBusy = uiState.isBusy,
+                                    isTransferActive = isTransferActive,
+                                    passwordChangeError = uiState.passwordChangeError,
+                                    passwordChangeSuccess = uiState.passwordChangeSuccess,
+                                    statusMessage = uiState.statusMessage,
+                                    onBack = { viewModel.setSettingsOpen(false) },
+                                    onToggleBiometric = { enable ->
+                                        if (enable) launchBiometricEnrollment() else viewModel.disableBiometric()
+                                    },
+                                    onToggleAutoPromptBiometric = viewModel::setAutoPromptBiometric,
+                                    onSelectAutoLockDelay = viewModel::setAutoLockDelaySeconds,
+                                    onOpenBiometricSettings = ::openBiometricSystemSettings,
+                                    onChangeMasterPassword = viewModel::changeMasterPassword,
+                                    onClearPasswordChangeState = viewModel::clearPasswordChangeState,
+                                    onStartEncryptedBackup = {
+                                        viewModel.setSettingsOpen(false)
+                                        window.decorView.post { launchBackupPicker() }
+                                    },
+                                    onConsumeStatusMessage = viewModel::consumeStatusMessage
+                                )
+                            } else {
+                                BackHandler(enabled = uiState.currentFolderId != null) {
+                                    viewModel.navigateUp()
+                                }
+
+                                VaultHomeScreen(
+                                    uiState = uiState,
                                     playbackState = playbackState,
-                                    onClose = viewModel::closeVideoPlayer
-                                )
-                            }
-
-                            val activeImg = uiState.activeImageItem
-                            val activeBytes = uiState.activeImageBytes
-                            if (activeImg != null && activeBytes != null) {
-                                ImageViewerDialog(
-                                    item = activeImg,
-                                    imageBytes = activeBytes,
-                                    onClose = viewModel::closeImageViewer
-                                )
-                            }
-
-                            if (uiState.isAudioSheetExpanded && playbackState.activeItem != null) {
-                                AudioPlayerSheet(
-                                    state = playbackState,
-                                    onDismiss = { viewModel.setAudioSheetExpanded(false) },
+                                    onNavigateUp = { viewModel.navigateUp() },
+                                    onOpenFolder = viewModel::openFolder,
+                                    onSelectFilter = viewModel::selectFilter,
+                                    onToggleSearch = viewModel::toggleSearch,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onOpenSettings = { viewModel.setSettingsOpen(true) },
+                                    onLockVault = viewModel::lockVault,
+                                    onCreateFolder = viewModel::createFolder,
+                                    onRenameFolder = viewModel::renameFolder,
+                                    onDeleteFolder = viewModel::deleteFolder,
+                                    onExportFolder = ::launchExportFolderPicker,
+                                    onImportFiles = ::launchFilePicker,
+                                    onImportFolder = ::launchFolderPicker,
+                                    onOpenItem = viewModel::openItem,
+                                    onRenameItem = viewModel::renameItem,
+                                    onExportItem = ::launchExportFilePicker,
+                                    onDeleteItem = viewModel::deleteItem,
+                                    onCancelTransfer = viewModel::cancelActiveTransfer,
+                                    onExpandAudioPlayer = { viewModel.setAudioSheetExpanded(true) },
                                     onTogglePlayPause = viewModel.playerController::togglePlayPause,
-                                    onSeekTo = viewModel.playerController::seekTo,
-                                    onSeekBy = viewModel.playerController::seekBy,
-                                    onStop = viewModel.playerController::stopAndClear
+                                    onStopAudio = viewModel.playerController::stopAndClear,
+                                    onConsumeStatusMessage = viewModel::consumeStatusMessage
                                 )
+
+                                uiState.activeVideoItem?.let { videoItem ->
+                                    VideoPlayerDialog(
+                                        item = videoItem,
+                                        player = viewModel.playerController.player,
+                                        playbackState = playbackState,
+                                        onClose = viewModel::closeVideoPlayer
+                                    )
+                                }
+
+                                val activeImg = uiState.activeImageItem
+                                val activeBytes = uiState.activeImageBytes
+                                if (activeImg != null && activeBytes != null) {
+                                    ImageViewerDialog(
+                                        item = activeImg,
+                                        imageBytes = activeBytes,
+                                        onClose = viewModel::closeImageViewer
+                                    )
+                                }
+
+                                if (uiState.isAudioSheetExpanded && playbackState.activeItem != null) {
+                                    AudioPlayerSheet(
+                                        state = playbackState,
+                                        onDismiss = { viewModel.setAudioSheetExpanded(false) },
+                                        onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                                        onSeekTo = viewModel.playerController::seekTo,
+                                        onSeekBy = viewModel.playerController::seekBy,
+                                        onStop = viewModel.playerController::stopAndClear
+                                    )
+                                }
                             }
                         }
                     }
@@ -283,88 +319,100 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onProvideAssistData(data: Bundle?) {
+        // Block Google Assistant / Gemini screen context leakage.
+        data?.clear()
+    }
+
+    override fun onProvideAssistContent(outContent: AssistContent?) {
+        // Intentionally empty: do not expose filenames or vault metadata to Assistant.
+    }
+
     override fun onResume() {
         super.onResume()
+        if (!activeBiometricPrompt) {
+            viewModel.markSystemPromptClosed()
+        }
         resumeTick.intValue += 1
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
         ProcessLifecycleOwner.get().lifecycle.removeObserver(processObserver)
         super.onDestroy()
     }
 
     private fun launchFilePicker() {
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         runCatching {
             pickDocumentsLauncher.launch(arrayOf("*/*"))
         }.onFailure {
-            viewModel.isSystemPromptOpen = false
+            viewModel.markSystemPromptClosed()
             Toast.makeText(this, "Impossibile aprire il selettore file.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun launchFolderPicker() {
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         runCatching {
             pickFolderLauncher.launch(null)
         }.onFailure {
-            viewModel.isSystemPromptOpen = false
+            viewModel.markSystemPromptClosed()
             Toast.makeText(this, "Impossibile aprire il selettore cartelle.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun launchBackupPicker() {
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         runCatching {
             backupFolderLauncher.launch(null)
         }.onFailure {
-            viewModel.isSystemPromptOpen = false
+            viewModel.markSystemPromptClosed()
             viewModel.postStatusMessage("Impossibile aprire il selettore cartella backup.")
         }
     }
 
     private fun launchRestorePicker() {
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         runCatching {
             restoreFolderLauncher.launch(null)
         }.onFailure {
-            viewModel.isSystemPromptOpen = false
+            viewModel.markSystemPromptClosed()
             Toast.makeText(this, "Impossibile aprire il selettore backup.", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun launchExportFilePicker(item: VaultItem) {
         pendingExportItem = item
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         runCatching {
             exportFileLauncher.launch(item.name)
         }.onFailure {
             pendingExportItem = null
-            viewModel.isSystemPromptOpen = false
+            viewModel.markSystemPromptClosed()
             viewModel.postStatusMessage("Impossibile aprire il selettore di salvataggio.")
         }
     }
 
     private fun launchExportFolderPicker(folder: VaultFolder) {
         pendingExportFolder = folder
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         runCatching {
             exportFolderLauncher.launch(null)
         }.onFailure {
             pendingExportFolder = null
-            viewModel.isSystemPromptOpen = false
+            viewModel.markSystemPromptClosed()
             viewModel.postStatusMessage("Impossibile aprire il selettore cartella di destinazione.")
         }
     }
 
     private fun openBiometricSystemSettings() {
-        viewModel.isSystemPromptOpen = true
+        viewModel.markSystemPromptOpened()
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
                 putExtra(
                     Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG
                 )
             }
         } else {
@@ -376,31 +424,33 @@ class MainActivity : AppCompatActivity() {
             runCatching {
                 enrollSettingsLauncher.launch(Intent(Settings.ACTION_SECURITY_SETTINGS))
             }.onFailure {
-                viewModel.isSystemPromptOpen = false
+                viewModel.markSystemPromptClosed()
                 Toast.makeText(this, "Apri Impostazioni > Sicurezza per configurare la biometria.", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     private fun launchBiometricUnlock() {
-        val mode = viewModel.getSavedBiometricMode() ?: BiometricMode.STRONG_CRYPTO
+        val mode = viewModel.getSavedBiometricMode() ?: return
         val executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(
             this,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    viewModel.isSystemPromptOpen = false
+                    activeBiometricPrompt = false
+                    viewModel.markSystemPromptClosed()
                     if (mode == BiometricMode.STRONG_CRYPTO) {
                         val unlockedCipher = result.cryptoObject?.cipher ?: return
                         viewModel.unlockWithBiometricCipher(unlockedCipher)
                     } else {
-                        viewModel.unlockWithBiometricGated()
+                        viewModel.unlockWithDeviceCredentialHardware()
                     }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    viewModel.isSystemPromptOpen = false
+                    activeBiometricPrompt = false
+                    viewModel.markSystemPromptClosed()
                     if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
                     ) {
@@ -418,11 +468,13 @@ class MainActivity : AppCompatActivity() {
         )
 
         try {
-            viewModel.isSystemPromptOpen = true
+            activeBiometricPrompt = true
+            viewModel.markSystemPromptOpened()
             if (mode == BiometricMode.STRONG_CRYPTO) {
                 val cipher = viewModel.prepareStrongUnlockCipher()
                 if (cipher == null) {
-                    viewModel.isSystemPromptOpen = false
+                    activeBiometricPrompt = false
+                    viewModel.markSystemPromptClosed()
                     return
                 }
                 prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(cipher))
@@ -430,7 +482,8 @@ class MainActivity : AppCompatActivity() {
                 prompt.authenticate(promptInfo)
             }
         } catch (err: Exception) {
-            viewModel.isSystemPromptOpen = false
+            activeBiometricPrompt = false
+            viewModel.markSystemPromptClosed()
             Toast.makeText(this, "Errore prompt biometrico: ${err.message}", Toast.LENGTH_SHORT).show()
         }
     }
@@ -441,7 +494,7 @@ class MainActivity : AppCompatActivity() {
         if (availability !is BiometricAvailability.Available) {
             val message = when (availability) {
                 is BiometricAvailability.NotEnrolled ->
-                    "Configura prima impronta o volto nelle impostazioni Android."
+                    "Configura prima un'impronta o volto forte nelle impostazioni Android."
                 is BiometricAvailability.Unavailable -> availability.reason
                 is BiometricAvailability.Available -> ""
             }
@@ -449,24 +502,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // SettingsScreen is a full-screen Compose view (not a ModalBottomSheet dialog),
-        // so BiometricPrompt opens cleanly without overlay/focus conflicts.
-        showBiometricEnrollmentPrompt(availability.preferredMode, allowWeakFallback = true)
+        // Strict hardware-backed enrollment: NO silent downgrade to unauthenticated keys.
+        showBiometricEnrollmentPrompt(availability.preferredMode)
     }
 
-    private fun showBiometricEnrollmentPrompt(
-        preferredMode: BiometricMode,
-        allowWeakFallback: Boolean
-    ) {
-        val strongCipher = if (preferredMode == BiometricMode.STRONG_CRYPTO) {
+    private fun showBiometricEnrollmentPrompt(mode: BiometricMode) {
+        val strongCipher = if (mode == BiometricMode.STRONG_CRYPTO) {
             viewModel.prepareStrongEnrollCipher()
         } else {
             null
         }
-        val activeMode = if (preferredMode == BiometricMode.STRONG_CRYPTO && strongCipher == null) {
-            BiometricMode.BIOMETRIC_WEAK_GATED
-        } else {
-            preferredMode
+        if (mode == BiometricMode.STRONG_CRYPTO && strongCipher == null) {
+            viewModel.setBiometricStatusError(
+                "AndroidKeyStore non ha generato una chiave Classe 3 su questo dispositivo. Usa la Master Password."
+            )
+            return
         }
 
         val executor = ContextCompat.getMainExecutor(this)
@@ -475,57 +525,47 @@ class MainActivity : AppCompatActivity() {
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    viewModel.isSystemPromptOpen = false
-                    if (activeMode == BiometricMode.STRONG_CRYPTO) {
+                    activeBiometricPrompt = false
+                    viewModel.markSystemPromptClosed()
+                    if (mode == BiometricMode.STRONG_CRYPTO) {
                         val readyCipher = result.cryptoObject?.cipher ?: return
                         viewModel.completeStrongBiometricEnrollment(readyCipher)
                     } else {
-                        viewModel.completeGatedBiometricEnrollment(activeMode)
+                        viewModel.completeDeviceCredentialEnrollment()
                     }
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    viewModel.isSystemPromptOpen = false
+                    activeBiometricPrompt = false
+                    viewModel.markSystemPromptClosed()
                     if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
                         errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
                     ) {
-                        if (activeMode == BiometricMode.STRONG_CRYPTO && allowWeakFallback) {
-                            showBiometricEnrollmentPrompt(
-                                preferredMode = BiometricMode.BIOMETRIC_WEAK_GATED,
-                                allowWeakFallback = false
-                            )
-                        } else {
-                            viewModel.setBiometricStatusError("Errore biometria ($errorCode): $errString")
-                        }
+                        viewModel.setBiometricStatusError("Errore biometria ($errorCode): $errString")
                     }
                 }
             }
         )
 
         val promptInfo = BiometricHelper.buildPromptInfo(
-            mode = activeMode,
-            title = "Attiva sblocco biometrico",
-            subtitle = "Conferma per proteggere la chiave del caveau nel Keystore",
+            mode = mode,
+            title = "Attiva sblocco sicuro",
+            subtitle = "Conferma per proteggere la chiave del caveau nel Keystore hardware",
             negativeText = "Annulla"
         )
 
         try {
-            viewModel.isSystemPromptOpen = true
-            if (activeMode == BiometricMode.STRONG_CRYPTO && strongCipher != null) {
+            activeBiometricPrompt = true
+            viewModel.markSystemPromptOpened()
+            if (mode == BiometricMode.STRONG_CRYPTO && strongCipher != null) {
                 prompt.authenticate(promptInfo, BiometricPrompt.CryptoObject(strongCipher))
             } else {
                 prompt.authenticate(promptInfo)
             }
         } catch (err: Exception) {
-            viewModel.isSystemPromptOpen = false
-            if (activeMode == BiometricMode.STRONG_CRYPTO && allowWeakFallback) {
-                showBiometricEnrollmentPrompt(
-                    preferredMode = BiometricMode.BIOMETRIC_WEAK_GATED,
-                    allowWeakFallback = false
-                )
-            } else {
-                viewModel.setBiometricStatusError("Impossibile avviare la biometria: ${err.message}")
-            }
+            activeBiometricPrompt = false
+            viewModel.markSystemPromptClosed()
+            viewModel.setBiometricStatusError("Impossibile avviare la biometria: ${err.message}")
         }
     }
 }

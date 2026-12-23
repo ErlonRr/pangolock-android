@@ -16,8 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
@@ -31,9 +32,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,9 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
@@ -58,14 +59,26 @@ fun VaultUnlockScreen(
     onUnlockPassword: (String) -> Unit,
     onUnlockBiometric: () -> Unit
 ) {
-    var password by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
     var showPassword by remember { mutableStateOf(false) }
     var promptedOnce by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose { passwordState.clearSecure() }
+    }
 
     LaunchedEffect(canUseBiometric, autoPromptBiometric) {
         if (canUseBiometric && autoPromptBiometric && !promptedOnce) {
             promptedOnce = true
             onUnlockBiometric()
+        }
+    }
+
+    val submitPassword = {
+        val current = passwordState.text.toString()
+        if (!isBusy && current.isNotEmpty()) {
+            passwordState.clearSecure()
+            onUnlockPassword(current)
         }
     }
 
@@ -156,20 +169,22 @@ fun VaultUnlockScreen(
             Spacer(modifier = Modifier.height(18.dp))
         }
 
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
+        OutlinedSecureTextField(
+            state = passwordState,
             label = { Text("Master Password") },
-            singleLine = true,
             enabled = !isBusy,
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            textObfuscationMode = if (showPassword) {
+                TextObfuscationMode.Visible
+            } else {
+                TextObfuscationMode.RevealLastTyped
+            },
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
                 imeAction = ImeAction.Done
             ),
-            keyboardActions = KeyboardActions(onDone = {
-                if (!isBusy && password.isNotEmpty()) onUnlockPassword(password)
-            }),
+            onKeyboardAction = { submitPassword() },
             trailingIcon = {
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
@@ -198,8 +213,8 @@ fun VaultUnlockScreen(
 
         if (canUseBiometric) {
             OutlinedButton(
-                onClick = { onUnlockPassword(password) },
-                enabled = !isBusy && password.isNotEmpty(),
+                onClick = submitPassword,
+                enabled = !isBusy && passwordState.text.isNotEmpty(),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -217,8 +232,8 @@ fun VaultUnlockScreen(
             }
         } else {
             Button(
-                onClick = { onUnlockPassword(password) },
-                enabled = !isBusy && password.isNotEmpty(),
+                onClick = submitPassword,
+                enabled = !isBusy && passwordState.text.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = VaultColors.Primary,
                     contentColor = VaultColors.OnPrimary

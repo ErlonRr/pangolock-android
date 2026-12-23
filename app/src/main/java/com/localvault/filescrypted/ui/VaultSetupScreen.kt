@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
@@ -35,11 +37,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.localvault.filescrypted.crypto.VaultKeyManager
@@ -71,19 +73,27 @@ fun VaultSetupScreen(
     onDismissRestore: () -> Unit,
     onCancelTransfer: () -> Unit
 ) {
-    var password by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    val passwordState = rememberTextFieldState()
+    val confirmState = rememberTextFieldState()
     var showPassword by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    val strength = remember(password) { computePasswordStrength(password) }
+    DisposableEffect(Unit) {
+        onDispose {
+            passwordState.clearSecure()
+            confirmState.clearSecure()
+        }
+    }
+
+    val passwordText = passwordState.text.toString()
+    val strength = remember(passwordText) { computePasswordStrength(passwordText) }
     val strengthColor = when {
         strength < 0.35f -> VaultColors.Danger
         strength < 0.7f -> VaultColors.FileBadge
         else -> VaultColors.Primary
     }
     val strengthLabel = when {
-        password.isEmpty() -> ""
+        passwordText.isEmpty() -> ""
         strength < 0.35f -> "Debole"
         strength < 0.7f -> "Media"
         else -> "Forte"
@@ -153,17 +163,20 @@ fun VaultSetupScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        OutlinedTextField(
-            value = password,
-            onValueChange = {
-                password = it
-                localError = null
-            },
-            label = { Text("Master Password") },
-            singleLine = true,
+        OutlinedSecureTextField(
+            state = passwordState,
+            label = { Text("Master Password (min. ${VaultKeyManager.MIN_PASSWORD_LENGTH} caratteri)") },
             enabled = !isBusy,
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            textObfuscationMode = if (showPassword) {
+                TextObfuscationMode.Visible
+            } else {
+                TextObfuscationMode.Hidden
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false
+            ),
             trailingIcon = {
                 IconButton(onClick = { showPassword = !showPassword }) {
                     Icon(
@@ -178,7 +191,7 @@ fun VaultSetupScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        if (password.isNotEmpty()) {
+        if (passwordText.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -204,17 +217,20 @@ fun VaultSetupScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        OutlinedTextField(
-            value = confirmPassword,
-            onValueChange = {
-                confirmPassword = it
-                localError = null
-            },
+        OutlinedSecureTextField(
+            state = confirmState,
             label = { Text("Conferma Master Password") },
-            singleLine = true,
             enabled = !isBusy,
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            textObfuscationMode = if (showPassword) {
+                TextObfuscationMode.Visible
+            } else {
+                TextObfuscationMode.Hidden
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false
+            ),
             colors = vaultTextFieldColors(),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -235,14 +251,21 @@ fun VaultSetupScreen(
 
         Button(
             onClick = {
+                val pwd = passwordState.text.toString()
+                val confirm = confirmState.text.toString()
                 when {
-                    password.length < VaultKeyManager.MIN_PASSWORD_LENGTH -> {
+                    pwd.length < VaultKeyManager.MIN_PASSWORD_LENGTH -> {
                         localError = "Inserisci almeno ${VaultKeyManager.MIN_PASSWORD_LENGTH} caratteri."
                     }
-                    password != confirmPassword -> {
+                    pwd != confirm -> {
                         localError = "Le password non coincidono."
                     }
-                    else -> onCreateVault(password)
+                    else -> {
+                        localError = null
+                        passwordState.clearSecure()
+                        confirmState.clearSecure()
+                        onCreateVault(pwd)
+                    }
                 }
             },
             enabled = !isBusy,
@@ -325,9 +348,13 @@ private fun RestoreBackupDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var restorePassword by remember { mutableStateOf("") }
+    val restorePwdState = rememberTextFieldState()
     var showPwd by remember { mutableStateOf(false) }
     val hasEnoughSpace = inspection.availableLocalBytes >= inspection.totalBytes + 64L * 1024L * 1024L
+
+    DisposableEffect(Unit) {
+        onDispose { restorePwdState.clearSecure() }
+    }
 
     AlertDialog(
         onDismissRequest = { if (!isBusy) onDismiss() },
@@ -353,14 +380,20 @@ private fun RestoreBackupDialog(
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                OutlinedTextField(
-                    value = restorePassword,
-                    onValueChange = { restorePassword = it },
+                OutlinedSecureTextField(
+                    state = restorePwdState,
                     label = { Text("Master Password del backup") },
-                    singleLine = true,
                     enabled = !isBusy,
-                    visualTransformation = if (showPwd) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    textObfuscationMode = if (showPwd) {
+                        TextObfuscationMode.Visible
+                    } else {
+                        TextObfuscationMode.Hidden
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false
+                    ),
                     trailingIcon = {
                         IconButton(onClick = { showPwd = !showPwd }) {
                             Icon(
@@ -385,8 +418,12 @@ private fun RestoreBackupDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(restorePassword) },
-                enabled = !isBusy && hasEnoughSpace && restorePassword.isNotEmpty()
+                onClick = {
+                    val pwd = restorePwdState.text.toString()
+                    restorePwdState.clearSecure()
+                    onConfirm(pwd)
+                },
+                enabled = !isBusy && hasEnoughSpace && restorePwdState.text.isNotEmpty()
             ) {
                 Text("Ripristina", color = VaultColors.Primary)
             }

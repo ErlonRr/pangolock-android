@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
@@ -76,6 +77,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -119,8 +121,10 @@ fun VaultHomeScreen(
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var folderToRename by remember { mutableStateOf<VaultFolder?>(null) }
     var folderToDelete by remember { mutableStateOf<VaultFolder?>(null) }
+    var folderToExport by remember { mutableStateOf<VaultFolder?>(null) }
     var itemToRename by remember { mutableStateOf<VaultItem?>(null) }
     var itemToDelete by remember { mutableStateOf<VaultItem?>(null) }
+    var itemToExport by remember { mutableStateOf<VaultItem?>(null) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage ?: return@LaunchedEffect
@@ -260,6 +264,10 @@ fun VaultHomeScreen(
                     onValueChange = onSearchQueryChange,
                     placeholder = { Text("Cerca cartelle o file…") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false
+                    ),
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.Search,
@@ -358,7 +366,7 @@ fun VaultHomeScreen(
                                         folder = folder,
                                         entryCount = uiState.folderCounts[folder.id] ?: 0,
                                         onClick = { onOpenFolder(folder.id) },
-                                        onExport = { onExportFolder(folder) },
+                                        onExport = { folderToExport = folder },
                                         onRename = { folderToRename = folder },
                                         onDelete = { folderToDelete = folder },
                                         modifier = Modifier.weight(1f)
@@ -385,7 +393,7 @@ fun VaultHomeScreen(
                                 item = item,
                                 isCurrentlyPlaying = playbackState.activeItem?.id == item.id && playbackState.isPlaying,
                                 onClick = { onOpenItem(item) },
-                                onExport = { onExportItem(item) },
+                                onExport = { itemToExport = item },
                                 onRename = { itemToRename = item },
                                 onDelete = { itemToDelete = item }
                             )
@@ -504,6 +512,60 @@ fun VaultHomeScreen(
             onConfirm = {
                 itemToDelete = null
                 onDeleteItem(item.id)
+            }
+        )
+    }
+
+    folderToExport?.let { folder ->
+        AlertDialog(
+            onDismissRequest = { folderToExport = null },
+            containerColor = VaultColors.SurfaceElevated,
+            title = { Text("Esporta cartella in chiaro", color = VaultColors.TextPrimary) },
+            text = {
+                Text(
+                    text = "I file in \"${folder.name}\" verranno decifrati e salvati senza protezione nella cartella esterna scelta. Saranno visibili alla Galleria, a Google Foto e ad altre app.",
+                    color = VaultColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    folderToExport = null
+                    onExportFolder(folder)
+                }) {
+                    Text("Continua", color = VaultColors.Primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { folderToExport = null }) {
+                    Text("Annulla", color = VaultColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    itemToExport?.let { item ->
+        AlertDialog(
+            onDismissRequest = { itemToExport = null },
+            containerColor = VaultColors.SurfaceElevated,
+            title = { Text("Esporta file in chiaro", color = VaultColors.TextPrimary) },
+            text = {
+                Text(
+                    text = "\"${item.name}\" verrà decifrato e salvato senza protezione fuori dal caveau. Sarà visibile alle altre app e ai backup di sistema.",
+                    color = VaultColors.TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    itemToExport = null
+                    onExportItem(item)
+                }) {
+                    Text("Continua", color = VaultColors.Primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { itemToExport = null }) {
+                    Text("Annulla", color = VaultColors.TextSecondary)
+                }
             }
         )
     }
@@ -1140,6 +1202,10 @@ private fun NameInputDialog(
                 onValueChange = { text = it },
                 singleLine = true,
                 placeholder = { Text("Nome") },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false
+                ),
                 colors = vaultTextFieldColors(),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()

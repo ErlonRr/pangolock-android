@@ -3,6 +3,7 @@ package com.localvault.filescrypted.crypto
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.StrongBoxUnavailableException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -10,25 +11,25 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Wraps/unwraps the Master Vault Key using AES-256-GCM keys stored in AndroidKeyStore.
- *
- * - [STRONG_KEY_ALIAS]: user-authentication-required key for Class 3 biometrics + CryptoObject.
- * - [GATED_KEY_ALIAS]: non-exportable app-bound key for Class 2 / device credential fallback
- *   (only invoked after BiometricPrompt.onAuthenticationSucceeded).
+ * Wraps/unwraps the Master Vault Key using hardware-enforced, authentication-required
+ * AES-256-GCM keys in AndroidKeyStore. Every key strictly requires OS user authentication.
  */
 object BiometricKeyWrapper {
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
     private const val STRONG_KEY_ALIAS = "filescrypted_bio_wrap_key"
-    private const val GATED_KEY_ALIAS = "filescrypted_bio_gated_key"
+    private const val DEVICE_CRED_KEY_ALIAS = "filescrypted_devcred_wrap_key"
+    private const val LEGACY_GATED_KEY_ALIAS = "filescrypted_bio_gated_key"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
 
+    val BIO_AAD: ByteArray = "FCV1_MVK_BIO".toByteArray(Charsets.US_ASCII)
+
     /**
-     * Always replaces any stale strong biometric key to avoid KeyPermanentlyInvalidatedException
-     * blocking re-enrollment after biometric changes.
+     * Deletes all prior keys and generates a fresh Class 3 (BIOMETRIC_STRONG) key.
+     * Attempts StrongBox first (API 28+) and gracefully falls back to TEE if unavailable.
      */
     fun createFreshStrongEncryptCipher(): Cipher {
-        deleteKey(STRONG_KEY_ALIAS)
+        deleteAllKeys()
         val secretKey = generateStrongKey()
         return Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.ENCRYPT_MODE, secretKey)
@@ -44,30 +45,37 @@ object BiometricKeyWrapper {
     }
 
     /**
-     * Wraps [masterKey] using [GATED_KEY_ALIAS], returning (ciphertext, iv).
+     * Wraps [masterKey] using an API 30+ hardware-enforced key gated by
+     * AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL (15s auth window).
      */
-    fun wrapWithGatedKey(masterKey: ByteArray): Pair<ByteArray, ByteArray> {
-        deleteKey(GATED_KEY_ALIAS)
-        val secretKey = generateGatedKey()
+    fun wrapWithDeviceCredentialKey(masterKey: ByteArray): Pair<ByteArray, ByteArray> {
+        require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            "Richiede Android 11+ per chiavi Keystore autenticate con credenziali dispositivo."
+        }
+        deleteAllKeys()
+        val secretKey = generateDeviceCredentialKey()
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.ENCRYPT_MODE, secretKey)
+            updateAAD(BIO_AAD)
         }
         val wrapped = cipher.doFinal(masterKey)
         return wrapped to cipher.iv
     }
 
-    fun unwrapWithGatedKey(wrapped: ByteArray, iv: ByteArray): ByteArray {
-        val secretKey = getExistingKey(GATED_KEY_ALIAS)
-            ?: throw IllegalStateException("Chiave biometrica di dispositivo non presente nel Keystore.")
+    fun unwrapWithDeviceCredentialKey(wrapped: ByteArray, iv: ByteArray): ByteArray {
+        val secretKey = getExistingKey(DEVICE_CRED_KEY_ALIAS)
+            ?: throw IllegalStateException("Chiave credenziali dispositivo non presente nel Keystore.")
         val cipher = Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            updateAAD(BIO_AAD)
         }
         return cipher.doFinal(wrapped)
     }
 
     fun deleteAllKeys() {
         deleteKey(STRONG_KEY_ALIAS)
-        deleteKey(GATED_KEY_ALIAS)
+        deleteKey(DEVICE_CRED_KEY_ALIAS)
+        deleteKey(LEGACY_GATED_KEY_ALIAS)
     }
 
     private fun deleteKey(alias: String) {
@@ -83,6 +91,19 @@ object BiometricKeyWrapper {
     }
 
     private fun generateStrongKey(): SecretKey {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                return buildAndGenerateStrongKey(useStrongBox = true)
+            } catch (_: StrongBoxUnavailableException) {
+                // Fall back to standard TEE-backed AndroidKeyStore.
+            } catch (_: Exception) {
+                // Some OEMs throw ProviderException instead of StrongBoxUnavailableException.
+            }
+        }
+        return buildAndGenerateStrongKey(useStrongBox = false)
+    }
+
+    private fun buildAndGenerateStrongKey(useStrongBox: Boolean): SecretKey {
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val builder = KeyGenParameterSpec.Builder(
             STRONG_KEY_ALIAS,
@@ -94,6 +115,12 @@ object BiometricKeyWrapper {
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setUnlockedDeviceRequired(true)
+            if (useStrongBox) {
+                builder.setIsStrongBoxBacked(true)
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             builder.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         } else {
@@ -105,16 +132,23 @@ object BiometricKeyWrapper {
         return keyGenerator.generateKey()
     }
 
-    private fun generateGatedKey(): SecretKey {
+    private fun generateDeviceCredentialKey(): SecretKey {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val builder = KeyGenParameterSpec.Builder(
-            GATED_KEY_ALIAS,
+            DEVICE_CRED_KEY_ALIAS,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-            .setUserAuthenticationRequired(false)
+            .setUserAuthenticationRequired(true)
+            .setUnlockedDeviceRequired(true)
+            .setInvalidatedByBiometricEnrollment(true)
+            .setUserAuthenticationParameters(
+                15,
+                KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL
+            )
 
         keyGenerator.init(builder.build())
         return keyGenerator.generateKey()

@@ -6,11 +6,13 @@ import java.io.File
 
 data class VaultPrefs(
     val autoPromptBiometric: Boolean = true,
-    val autoLockDelaySeconds: Int = 0
+    val autoLockDelaySeconds: Int = 0,
+    val failedUnlockAttempts: Int = 0,
+    val unlockLockoutUntilMs: Long = 0L
 )
 
 /**
- * Stores strictly non-secret UI preferences in filesDir/vault/vault_prefs.json.
+ * Stores non-secret UI preferences and unlock rate-limiting counters in filesDir/vault/vault_prefs.json.
  */
 class VaultPreferences(context: Context) {
     private val vaultDir = File(context.filesDir, "vault")
@@ -22,7 +24,9 @@ class VaultPreferences(context: Context) {
             val json = JSONObject(prefsFile.readText(Charsets.UTF_8))
             VaultPrefs(
                 autoPromptBiometric = json.optBoolean(KEY_AUTO_PROMPT_BIO, true),
-                autoLockDelaySeconds = json.optInt(KEY_AUTO_LOCK_SECONDS, 0)
+                autoLockDelaySeconds = json.optInt(KEY_AUTO_LOCK_SECONDS, 0),
+                failedUnlockAttempts = json.optInt(KEY_FAILED_ATTEMPTS, 0),
+                unlockLockoutUntilMs = json.optLong(KEY_LOCKOUT_UNTIL, 0L)
             )
         }.getOrDefault(VaultPrefs())
     }
@@ -32,6 +36,8 @@ class VaultPreferences(context: Context) {
         val json = JSONObject().apply {
             put(KEY_AUTO_PROMPT_BIO, prefs.autoPromptBiometric)
             put(KEY_AUTO_LOCK_SECONDS, prefs.autoLockDelaySeconds)
+            put(KEY_FAILED_ATTEMPTS, prefs.failedUnlockAttempts)
+            put(KEY_LOCKOUT_UNTIL, prefs.unlockLockoutUntilMs)
         }
         val tmp = File(vaultDir, "${prefsFile.name}.tmp")
         tmp.writeText(json.toString(2), Charsets.UTF_8)
@@ -44,5 +50,7 @@ class VaultPreferences(context: Context) {
     companion object {
         private const val KEY_AUTO_PROMPT_BIO = "autoPromptBiometric"
         private const val KEY_AUTO_LOCK_SECONDS = "autoLockDelaySeconds"
+        private const val KEY_FAILED_ATTEMPTS = "failedUnlockAttempts"
+        private const val KEY_LOCKOUT_UNTIL = "unlockLockoutUntilMs"
     }
 }

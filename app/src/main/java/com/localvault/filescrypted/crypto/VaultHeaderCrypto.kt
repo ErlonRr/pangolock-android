@@ -21,7 +21,9 @@ data class WrappedPasswordKey(
  * changes re-wrap only the 32-byte Master Vault Key without re-encrypting vault files.
  */
 object VaultHeaderCrypto {
-    const val DEFAULT_PBKDF2_ITERATIONS = 210_000
+    const val DEFAULT_PBKDF2_ITERATIONS = 600_000
+    const val MIN_ALLOWED_ITERATIONS = 210_000
+    const val MAX_ALLOWED_ITERATIONS = 2_000_000
     private const val SALT_SIZE_BYTES = 32
     private const val GCM_IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
@@ -35,6 +37,9 @@ object VaultHeaderCrypto {
     ): WrappedPasswordKey {
         require(mvk.size == VaultSession.KEY_SIZE_BYTES) {
             "Master key must be ${VaultSession.KEY_SIZE_BYTES} bytes."
+        }
+        require(iterations in MIN_ALLOWED_ITERATIONS..MAX_ALLOWED_ITERATIONS) {
+            "Numero di iterazioni KDF non valido: $iterations"
         }
         val salt = ByteArray(SALT_SIZE_BYTES).also { secureRandom.nextBytes(it) }
         val iv = ByteArray(GCM_IV_BYTES).also { secureRandom.nextBytes(it) }
@@ -55,6 +60,10 @@ object VaultHeaderCrypto {
         wrapped: WrappedPasswordKey,
         password: CharArray
     ): ByteArray? {
+        if (wrapped.iterations !in MIN_ALLOWED_ITERATIONS..MAX_ALLOWED_ITERATIONS) {
+            Arrays.fill(password, '\u0000')
+            return null
+        }
         val kek = deriveKek(password, wrapped.salt, wrapped.iterations)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

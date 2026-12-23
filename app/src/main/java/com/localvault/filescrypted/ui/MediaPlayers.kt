@@ -1,6 +1,7 @@
 package com.localvault.filescrypted.ui
 
 import android.graphics.BitmapFactory
+import android.view.SurfaceView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.localvault.filescrypted.data.VaultItem
@@ -360,7 +363,8 @@ fun VideoPlayerDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn
         )
     ) {
         Box(
@@ -371,6 +375,7 @@ fun VideoPlayerDialog(
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
+                        (videoSurfaceView as? SurfaceView)?.setSecure(true)
                         this.player = player
                         useController = true
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
@@ -442,6 +447,11 @@ fun ImageViewerDialog(
     val bitmap = remember(imageBytes) {
         BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
     }
+    DisposableEffect(bitmap) {
+        onDispose {
+            bitmap?.recycle()
+        }
+    }
     var scale by remember(imageBytes) { mutableFloatStateOf(1f) }
     var offset by remember(imageBytes) { mutableStateOf(Offset.Zero) }
 
@@ -449,7 +459,8 @@ fun ImageViewerDialog(
         onDismissRequest = onClose,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn
         )
     ) {
         Box(
@@ -460,7 +471,7 @@ fun ImageViewerDialog(
             if (bitmap != null) {
                 Image(
                     bitmap = bitmap.asImageBitmap(),
-                    contentDescription = item.name,
+                    contentDescription = "Immagine cifrata",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()

@@ -1,6 +1,5 @@
 package com.localvault.filescrypted.crypto
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
 import androidx.biometric.BiometricManager
@@ -10,11 +9,11 @@ enum class BiometricMode {
     /** Class 3 (Strong) biometric bound directly to an auth-required AndroidKeyStore key via CryptoObject. */
     STRONG_CRYPTO,
 
-    /** Class 2 (Weak) biometric gating an app-bound AndroidKeyStore key. */
-    BIOMETRIC_WEAK_GATED,
-
-    /** Device biometric or screen-lock credential gating an app-bound AndroidKeyStore key. */
-    DEVICE_CREDENTIAL_GATED
+    /**
+     * API 30+ hardware-enforced AndroidKeyStore key gated by BIOMETRIC_STRONG or DEVICE_CREDENTIAL.
+     * Never uses setUserAuthenticationRequired(false).
+     */
+    DEVICE_CREDENTIAL_HARDWARE
 }
 
 sealed class BiometricAvailability {
@@ -36,45 +35,27 @@ object BiometricHelper {
         if (strongStatus == BiometricManager.BIOMETRIC_SUCCESS) {
             return BiometricAvailability.Available(
                 preferredMode = BiometricMode.STRONG_CRYPTO,
-                description = "Biometria forte hardware (AndroidKeyStore)"
-            )
-        }
-
-        val weakStatus = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-        if (weakStatus == BiometricManager.BIOMETRIC_SUCCESS) {
-            return BiometricAvailability.Available(
-                preferredMode = BiometricMode.BIOMETRIC_WEAK_GATED,
-                description = "Biometria dispositivo (AndroidKeyStore)"
+                description = "Biometria forte Classe 3 (AndroidKeyStore hardware)"
             )
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val combined = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            val combined = BiometricManager.Authenticators.BIOMETRIC_STRONG or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
             if (manager.canAuthenticate(combined) == BiometricManager.BIOMETRIC_SUCCESS) {
                 return BiometricAvailability.Available(
-                    preferredMode = BiometricMode.DEVICE_CREDENTIAL_GATED,
-                    description = "Biometria / PIN dispositivo (AndroidKeyStore)"
-                )
-            }
-        } else {
-            val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-            if (keyguard?.isDeviceSecure == true) {
-                return BiometricAvailability.Available(
-                    preferredMode = BiometricMode.DEVICE_CREDENTIAL_GATED,
-                    description = "Blocco schermo dispositivo (AndroidKeyStore)"
+                    preferredMode = BiometricMode.DEVICE_CREDENTIAL_HARDWARE,
+                    description = "Biometria forte / PIN dispositivo (Keystore autenticato)"
                 )
             }
         }
 
-        if (strongStatus == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ||
-            weakStatus == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
-        ) {
+        if (strongStatus == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED) {
             return BiometricAvailability.NotEnrolled
         }
 
         return BiometricAvailability.Unavailable(
-            "Hardware biometrico non disponibile su questo dispositivo."
+            "Richiede biometria forte hardware (Classe 3) o blocco dispositivo Android 11+ per proteggere le chiavi nel Keystore."
         )
     }
 
@@ -94,22 +75,12 @@ object BiometricHelper {
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                     .setNegativeButtonText(negativeText)
             }
-            BiometricMode.BIOMETRIC_WEAK_GATED -> {
-                builder
-                    .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-                    .setNegativeButtonText(negativeText)
-            }
-            BiometricMode.DEVICE_CREDENTIAL_GATED -> {
-                // Never set negativeButtonText when DEVICE_CREDENTIAL is allowed (throws IllegalArgumentException).
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    builder.setAllowedAuthenticators(
-                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    builder.setDeviceCredentialAllowed(true)
-                }
+            BiometricMode.DEVICE_CREDENTIAL_HARDWARE -> {
+                // Never set negativeButtonText when DEVICE_CREDENTIAL is allowed.
+                builder.setAllowedAuthenticators(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
             }
         }
 

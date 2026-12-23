@@ -24,6 +24,7 @@ import com.localvault.filescrypted.player.PlaybackUiState
 import com.localvault.filescrypted.player.VaultPlayerController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,7 @@ import kotlinx.coroutines.withContext
 import java.util.Arrays
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 
 enum class VaultAuthState {
@@ -94,12 +96,30 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     private var rawIndex = VaultIndex()
 
-    /** Prevents auto-lock while a system picker, biometric prompt, or settings screen is open. */
+    private val sessionEpoch = AtomicLong(0L)
     @Volatile
-    var isSystemPromptOpen: Boolean = false
+    private var isAppInForeground: Boolean = true
+    @Volatile
+    private var pendingLockAfterTransfer: Boolean = false
+    @Volatile
+    private var systemPromptOpenedAtElapsedMs: Long? = null
+    private var autoLockJob: Job? = null
 
     private var activeTransferJob: Job? = null
     private val transferCancelled = AtomicBoolean(false)
+
+    fun markSystemPromptOpened() {
+        systemPromptOpenedAtElapsedMs = SystemClock.elapsedRealtime()
+    }
+
+    fun markSystemPromptClosed() {
+        systemPromptOpenedAtElapsedMs = null
+    }
+
+    private fun isWithinSystemPromptGrace(): Boolean {
+        val openedAt = systemPromptOpenedAtElapsedMs ?: return false
+        return (SystemClock.elapsedRealtime() - openedAt) < SYSTEM_PROMPT_GRACE_MS
+    }
 
     private val _uiState = MutableStateFlow(
         VaultUiState(
@@ -159,18 +179,51 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(authError = "Inserisci la Master Password.") }
             return
         }
+        val now = System.currentTimeMillis()
+        if (currentPrefs.unlockLockoutUntilMs > now) {
+            val remainingSec = ((currentPrefs.unlockLockoutUntilMs - now) + 999L) / 1000L
+            _uiState.update {
+                it.copy(authError = "Troppi tentativi errati. Riprova tra $remainingSec secondi.")
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, authError = null) }
             val mvk = withContext(Dispatchers.Default) {
                 keyManager.unlockWithPassword(password.toCharArray())
             }
             if (mvk == null) {
-                _uiState.update {
-                    it.copy(isBusy = false, authError = "Password errata.")
+                val failures = currentPrefs.failedUnlockAttempts + 1
+                val cooldownSec = when {
+                    failures >= 8 -> 300L
+                    failures == 7 -> 60L
+                    failures == 6 -> 30L
+                    failures == 5 -> 15L
+                    else -> 0L
                 }
+                val lockoutUntil = if (cooldownSec > 0L) System.currentTimeMillis() + cooldownSec * 1000L else 0L
+                currentPrefs = currentPrefs.copy(
+                    failedUnlockAttempts = failures,
+                    unlockLockoutUntilMs = lockoutUntil
+                )
+                prefsStore.save(currentPrefs)
+                val msg = if (cooldownSec > 0L) {
+                    "Password errata ($failures tentativi). Attendi $cooldownSec secondi."
+                } else {
+                    "Password errata."
+                }
+                _uiState.update { it.copy(isBusy = false, authError = msg) }
                 return@launch
             }
+            resetUnlockThrottle()
             completeUnlock(mvk)
+        }
+    }
+
+    private fun resetUnlockThrottle() {
+        if (currentPrefs.failedUnlockAttempts != 0 || currentPrefs.unlockLockoutUntilMs != 0L) {
+            currentPrefs = currentPrefs.copy(failedUnlockAttempts = 0, unlockLockoutUntilMs = 0L)
+            prefsStore.save(currentPrefs)
         }
     }
 
@@ -200,22 +253,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
+            resetUnlockThrottle()
             completeUnlock(mvk)
         }
     }
 
-    fun unlockWithBiometricGated() {
+    fun unlockWithDeviceCredentialHardware() {
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true, authError = null) }
             val mvk = withContext(Dispatchers.Default) {
-                keyManager.unlockWithBiometricGated()
+                keyManager.unlockWithDeviceCredentialHardware()
             }
             if (mvk == null) {
                 _uiState.update {
-                    it.copy(isBusy = false, authError = "Chiave biometrica non disponibile. Usa la Master Password.")
+                    it.copy(isBusy = false, authError = "Chiave credenziali non disponibile. Usa la Master Password.")
                 }
                 return@launch
             }
+            resetUnlockThrottle()
             completeUnlock(mvk)
         }
     }
@@ -255,22 +310,24 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun completeGatedBiometricEnrollment(mode: BiometricMode) {
+    fun completeDeviceCredentialEnrollment() {
         val keyCopy = session.keyCopy() ?: return
+        val epoch = sessionEpoch.get()
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
                 try {
-                    runCatching { keyManager.enableBiometricGated(keyCopy, mode) }
+                    runCatching { keyManager.enableDeviceCredentialHardware(keyCopy) }
                 } finally {
                     Arrays.fill(keyCopy, 0.toByte())
                 }
             }
+            if (epoch != sessionEpoch.get()) return@launch
             res.onSuccess {
                 _uiState.update {
                     it.copy(
                         isBiometricEnabled = true,
                         biometricStatusError = null,
-                        statusMessage = "Sblocco rapido attivato con AndroidKeyStore."
+                        statusMessage = "Sblocco hardware dispositivo attivato (AndroidKeyStore)."
                     )
                 }
             }.onFailure { err ->
@@ -316,9 +373,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             isBusy = false,
+                            isBiometricEnabled = false,
                             passwordChangeError = null,
                             passwordChangeSuccess = true,
-                            statusMessage = "Master Password aggiornata. Ricorda di aggiornare eventuali backup cifrati."
+                            statusMessage = "Master Password aggiornata (600.000 iterazioni). Biometria revocata: riattivala dalle Impostazioni."
                         )
                     }
                 } else {
@@ -358,7 +416,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun lockVault() {
         if (_uiState.value.authState == VaultAuthState.SETUP) return
+        sessionEpoch.incrementAndGet()
+        autoLockJob?.cancel()
+        autoLockJob = null
         backgroundedAtElapsedMs = null
+        systemPromptOpenedAtElapsedMs = null
+        pendingLockAfterTransfer = false
+        transferCancelled.set(true)
+        activeTransferJob?.cancel()
+        activeTransferJob = null
         playerController.stopAndClear()
         wipeActiveImageBytes()
         session.wipe()
@@ -374,24 +440,70 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onAppStopped() {
-        val transferActive = activeTransferJob?.isActive == true
-        if (!isSystemPromptOpen && !transferActive && _uiState.value.authState == VaultAuthState.UNLOCKED) {
-            if (currentPrefs.autoLockDelaySeconds <= 0) {
-                lockVault()
-            } else {
-                backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
-            }
+        isAppInForeground = false
+        if (_uiState.value.authState != VaultAuthState.UNLOCKED) return
+        if (activeTransferJob?.isActive == true) {
+            pendingLockAfterTransfer = true
+            return
+        }
+        if (isWithinSystemPromptGrace()) {
+            // Even during a system prompt, bound the background grace window and never leave unlocked forever.
+            backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
+            scheduleAutoLockTimer(SYSTEM_PROMPT_GRACE_MS)
+            return
+        }
+        if (currentPrefs.autoLockDelaySeconds <= 0) {
+            lockVault()
+        } else {
+            // Always pause decrypted audio playback immediately on background.
+            playerController.player.pause()
+            backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
+            scheduleAutoLockTimer(currentPrefs.autoLockDelaySeconds * 1000L)
         }
     }
 
     fun onAppStarted() {
+        isAppInForeground = true
+        autoLockJob?.cancel()
+        autoLockJob = null
         val ts = backgroundedAtElapsedMs ?: return
         backgroundedAtElapsedMs = null
+        val maxAllowedMs = if (isWithinSystemPromptGrace()) {
+            SYSTEM_PROMPT_GRACE_MS
+        } else {
+            currentPrefs.autoLockDelaySeconds * 1000L
+        }
         val elapsedMs = SystemClock.elapsedRealtime() - ts
-        if (elapsedMs >= currentPrefs.autoLockDelaySeconds * 1000L &&
+        if (elapsedMs >= maxAllowedMs &&
             _uiState.value.authState == VaultAuthState.UNLOCKED &&
             activeTransferJob?.isActive != true
         ) {
+            lockVault()
+        }
+    }
+
+    fun onScreenOff() {
+        if (_uiState.value.authState != VaultAuthState.UNLOCKED) return
+        if (activeTransferJob?.isActive == true) {
+            pendingLockAfterTransfer = true
+        } else {
+            lockVault()
+        }
+    }
+
+    private fun scheduleAutoLockTimer(delayMs: Long) {
+        autoLockJob?.cancel()
+        autoLockJob = viewModelScope.launch {
+            delay(delayMs)
+            if (!isAppInForeground && activeTransferJob?.isActive != true) {
+                lockVault()
+            }
+        }
+    }
+
+    private fun finishTransferAndCheckLock() {
+        if (pendingLockAfterTransfer || (!isAppInForeground && _uiState.value.authState == VaultAuthState.UNLOCKED)) {
+            pendingLockAfterTransfer = false
             lockVault()
         }
     }
@@ -534,6 +646,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         val keyCopy = session.keyCopy() ?: return
         val folderId = _uiState.value.currentFolderId
+        val epoch = sessionEpoch.get()
         transferCancelled.set(false)
         activeTransferJob = viewModelScope.launch {
             _uiState.update {
@@ -555,19 +668,25 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             folderId = folderId,
                             uris = uris,
                             onProgress = { progress ->
-                                _uiState.update { it.copy(transferProgress = progress.toTransferProgress()) }
-                            }
+                                if (epoch == sessionEpoch.get()) {
+                                    _uiState.update { it.copy(transferProgress = progress.toTransferProgress()) }
+                                }
+                            },
+                            isCancelled = { transferCancelled.get() }
                         )
                     }
                 }
             } finally {
                 Arrays.fill(keyCopy, 0.toByte())
             }
+            if (epoch != sessionEpoch.get()) return@launch
             result.onSuccess { bulk ->
                 rawIndex = bulk.index
                 val msg = when {
-                    bulk.importedFiles == 1 && bulk.failedFiles == 0 -> "1 file cifrato e salvato nel caveau."
-                    bulk.importedFiles > 1 && bulk.failedFiles == 0 -> "${bulk.importedFiles} file cifrati e salvati nel caveau."
+                    bulk.importedFiles == 1 && bulk.failedFiles == 0 ->
+                        "1 file cifrato. Gli originali esterni restano intatti (eliminali manualmente se vuoi rimuoverli)."
+                    bulk.importedFiles > 1 && bulk.failedFiles == 0 ->
+                        "${bulk.importedFiles} file cifrati. Gli originali esterni restano intatti."
                     bulk.importedFiles > 0 -> "${bulk.importedFiles} importati, ${bulk.failedFiles} errori (${bulk.lastError ?: ""})."
                     else -> "Importazione fallita: ${bulk.lastError ?: "errore sconosciuto"}"
                 }
@@ -582,6 +701,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            finishTransferAndCheckLock()
         }
     }
 
@@ -592,6 +712,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
         val keyCopy = session.keyCopy() ?: return
         val parentFolderId = _uiState.value.currentFolderId
+        val epoch = sessionEpoch.get()
         transferCancelled.set(false)
         activeTransferJob = viewModelScope.launch {
             _uiState.update {
@@ -613,19 +734,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             targetParentFolderId = parentFolderId,
                             treeUri = treeUri,
                             onProgress = { progress ->
-                                _uiState.update { it.copy(transferProgress = progress.toTransferProgress()) }
-                            }
+                                if (epoch == sessionEpoch.get()) {
+                                    _uiState.update { it.copy(transferProgress = progress.toTransferProgress()) }
+                                }
+                            },
+                            isCancelled = { transferCancelled.get() }
                         )
                     }
                 }
             } finally {
                 Arrays.fill(keyCopy, 0.toByte())
             }
+            if (epoch != sessionEpoch.get()) return@launch
             result.onSuccess { bulk ->
                 rawIndex = bulk.index
                 val msg = when {
                     bulk.failedFiles == 0 ->
-                        "Importate ${bulk.createdFolders} cartelle e ${bulk.importedFiles} file cifrati."
+                        "Importate ${bulk.createdFolders} cartelle e ${bulk.importedFiles} file cifrati. Gli originali esterni restano intatti."
                     else ->
                         "Importate ${bulk.createdFolders} cartelle e ${bulk.importedFiles} file (${bulk.failedFiles} errori)."
                 }
@@ -640,6 +765,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            finishTransferAndCheckLock()
         }
     }
 
@@ -648,6 +774,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(statusMessage = "Attendi la fine del trasferimento in corso.") }
             return
         }
+        val epoch = sessionEpoch.get()
         transferCancelled.set(false)
         activeTransferJob = viewModelScope.launch {
             _uiState.update {
@@ -667,12 +794,15 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         destinationTreeUri = destinationTreeUri,
                         portableHeaderJson = portableHeader,
                         onProgress = { progress ->
-                            _uiState.update { it.copy(transferProgress = progress) }
+                            if (epoch == sessionEpoch.get()) {
+                                _uiState.update { it.copy(transferProgress = progress) }
+                            }
                         },
                         isCancelled = { transferCancelled.get() }
                     )
                 }
             }
+            if (epoch != sessionEpoch.get()) return@launch
             result.onSuccess { summary ->
                 val msg = when {
                     summary.cancelled ->
@@ -691,6 +821,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            finishTransferAndCheckLock()
         }
     }
 
@@ -777,7 +908,21 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else {
                     _uiState.update { it.copy(transferProgress = null) }
-                    completeUnlock(mvk)
+                    if (isAppInForeground && !pendingLockAfterTransfer) {
+                        completeUnlock(mvk)
+                    } else {
+                        // App was backgrounded during restore: keep vault locked and wipe MVK.
+                        pendingLockAfterTransfer = false
+                        Arrays.fill(mvk, 0.toByte())
+                        _uiState.update {
+                            VaultUiState(
+                                authState = if (keyManager.hasVault()) VaultAuthState.LOCKED else VaultAuthState.SETUP,
+                                isBiometricEnabled = keyManager.isBiometricEnabled(),
+                                autoPromptBiometric = currentPrefs.autoPromptBiometric,
+                                autoLockDelaySeconds = currentPrefs.autoLockDelaySeconds
+                            )
+                        }
+                    }
                 }
             }.onFailure { err ->
                 Arrays.fill(mvk, 0.toByte())
@@ -797,6 +942,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val keyCopy = session.keyCopy() ?: return
+        val epoch = sessionEpoch.get()
         transferCancelled.set(false)
         activeTransferJob = viewModelScope.launch {
             val result = try {
@@ -807,7 +953,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             item = item,
                             destinationUri = destinationUri,
                             onProgress = { progress ->
-                                _uiState.update { it.copy(transferProgress = progress) }
+                                if (epoch == sessionEpoch.get()) {
+                                    _uiState.update { it.copy(transferProgress = progress) }
+                                }
                             },
                             isCancelled = { transferCancelled.get() }
                         )
@@ -816,6 +964,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 Arrays.fill(keyCopy, 0.toByte())
             }
+            if (epoch != sessionEpoch.get()) return@launch
             result.onSuccess { written ->
                 _uiState.update {
                     it.copy(
@@ -831,6 +980,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _uiState.update { it.copy(transferProgress = null, statusMessage = msg) }
             }
+            finishTransferAndCheckLock()
         }
     }
 
@@ -840,6 +990,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val keyCopy = session.keyCopy() ?: return
+        val epoch = sessionEpoch.get()
         transferCancelled.set(false)
         activeTransferJob = viewModelScope.launch {
             _uiState.update {
@@ -860,7 +1011,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                             folderId = folder.id,
                             destinationTreeUri = destinationTreeUri,
                             onProgress = { progress ->
-                                _uiState.update { it.copy(transferProgress = progress) }
+                                if (epoch == sessionEpoch.get()) {
+                                    _uiState.update { it.copy(transferProgress = progress) }
+                                }
                             },
                             isCancelled = { transferCancelled.get() }
                         )
@@ -869,6 +1022,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 Arrays.fill(keyCopy, 0.toByte())
             }
+            if (epoch != sessionEpoch.get()) return@launch
             result.onSuccess { summary ->
                 val msg = when {
                     summary.cancelled ->
@@ -887,6 +1041,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+            finishTransferAndCheckLock()
         }
     }
 
@@ -980,7 +1135,16 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun openImageInMemory(item: VaultItem) {
+        if (item.sizeBytes > MAX_IN_MEMORY_IMAGE_BYTES) {
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Immagine troppo grande per la decifratura in RAM (${formatFileSize(item.sizeBytes)}). Limite: 64 MB."
+                )
+            }
+            return
+        }
         val keyCopy = session.keyCopy() ?: return
+        val epoch = sessionEpoch.get()
         viewModelScope.launch {
             _uiState.update { it.copy(isBusy = true) }
             val res = withContext(Dispatchers.IO) {
@@ -989,6 +1153,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 } finally {
                     Arrays.fill(keyCopy, 0.toByte())
                 }
+            }
+            if (epoch != sessionEpoch.get()) {
+                res.getOrNull()?.let { Arrays.fill(it, 0.toByte()) }
+                return@launch
             }
             res.onSuccess { bytes ->
                 wipeActiveImageBytes()
@@ -1005,6 +1173,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    companion object {
+        private const val SYSTEM_PROMPT_GRACE_MS = 60_000L
+        private const val MAX_IN_MEMORY_IMAGE_BYTES = 64L * 1024L * 1024L
     }
 
     private suspend fun completeUnlock(mvk: ByteArray) {

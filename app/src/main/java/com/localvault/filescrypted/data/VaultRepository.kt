@@ -8,9 +8,12 @@ import android.provider.OpenableColumns
 import com.localvault.filescrypted.crypto.ChunkedVaultCrypto
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.util.Arrays
 import java.util.UUID
 import java.util.concurrent.CancellationException
 
@@ -81,8 +84,12 @@ class VaultRepository(private val context: Context) {
             return VaultIndex()
         }
         val bytes = ChunkedVaultCrypto.decryptToBytes(indexFile, masterKey)
-        val json = JSONObject(String(bytes, Charsets.UTF_8))
-        return parseIndex(json)
+        return try {
+            val json = JSONObject(String(bytes, Charsets.UTF_8))
+            parseIndex(json)
+        } finally {
+            Arrays.fill(bytes, 0.toByte())
+        }
     }
 
     fun createFolder(masterKey: ByteArray, parentId: String?, name: String): VaultIndex {
@@ -144,7 +151,8 @@ class VaultRepository(private val context: Context) {
         masterKey: ByteArray,
         folderId: String?,
         uris: List<Uri>,
-        onProgress: (ImportProgress) -> Unit = {}
+        onProgress: (ImportProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false }
     ): BulkImportResult {
         blobsDir.mkdirs()
         val workingFolders = loadIndex(masterKey).folders.toMutableList()
@@ -153,7 +161,8 @@ class VaultRepository(private val context: Context) {
         var failed = 0
         var lastError: String? = null
 
-        uris.forEachIndexed { idx, uri ->
+        for ((idx, uri) in uris.withIndex()) {
+            if (isCancelled()) break
             val displayName = queryDisplayName(uri) ?: "file_${System.currentTimeMillis()}"
             onProgress(
                 ImportProgress(
@@ -202,7 +211,8 @@ class VaultRepository(private val context: Context) {
         masterKey: ByteArray,
         targetParentFolderId: String?,
         treeUri: Uri,
-        onProgress: (ImportProgress) -> Unit = {}
+        onProgress: (ImportProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false }
     ): BulkImportResult {
         blobsDir.mkdirs()
         val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -241,7 +251,8 @@ class VaultRepository(private val context: Context) {
         var failed = 0
         var lastError: String? = null
 
-        plan.files.forEachIndexed { idx, plannedFile ->
+        for ((idx, plannedFile) in plan.files.withIndex()) {
+            if (isCancelled()) break
             onProgress(
                 ImportProgress(
                     processedFiles = idx,
@@ -390,7 +401,15 @@ class VaultRepository(private val context: Context) {
         return updated
     }
 
-    fun getBlobFile(item: VaultItem): File = File(blobsDir, item.blobFileName)
+    fun resolveBlobFile(blobFileName: String): File {
+        require(isValidBlobFileName(blobFileName)) { "Nome blob cifrato non valido." }
+        val canonicalBlobsDir = blobsDir.canonicalFile
+        val target = File(canonicalBlobsDir, blobFileName).canonicalFile
+        require(target.parentFile == canonicalBlobsDir) { "Percorso blob non consentito." }
+        return target
+    }
+
+    fun getBlobFile(item: VaultItem): File = resolveBlobFile(item.blobFileName)
 
     fun decryptItemToMemory(masterKey: ByteArray, item: VaultItem): ByteArray =
         ChunkedVaultCrypto.decryptToBytes(getBlobFile(item), masterKey)
@@ -586,11 +605,12 @@ class VaultRepository(private val context: Context) {
         val indexChild = rootChildren.firstOrNull { !it.isDirectory && it.name == INDEX_FILE_NAME }
 
         val headerUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, headerChild.docId)
-        val headerJson = resolver.openInputStream(headerUri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        val headerBytes = resolver.openInputStream(headerUri)?.use { readBoundedBytes(it, MAX_HEADER_BYTES) }
             ?: throw IllegalStateException("Impossibile leggere $HEADER_FILE_NAME.")
+        val headerJson = headerBytes.toString(Charsets.UTF_8)
 
         val blobNodes = querySafChildren(treeUri, blobsDirChild.docId)
-            .filter { !it.isDirectory && it.name.endsWith(".fcv") }
+            .filter { !it.isDirectory && isValidBlobFileName(it.name) && it.sizeBytes >= 0L }
             .map { BackupBlobNode(docId = it.docId, name = it.name, sizeBytes = it.sizeBytes) }
 
         val totalBytes = blobNodes.sumOf { it.sizeBytes } + (indexChild?.sizeBytes ?: 0L)
@@ -626,7 +646,7 @@ class VaultRepository(private val context: Context) {
 
         inspection.blobNodes.forEachIndexed { idx, node ->
             if (isCancelled()) return false
-            val targetFile = File(blobsDir, node.name)
+            val targetFile = resolveBlobFile(node.name)
             // Skip already-restored identical blobs so interrupted restores resume cleanly.
             if (targetFile.exists() && targetFile.length() == node.sizeBytes) {
                 bytesDone += node.sizeBytes
@@ -931,16 +951,59 @@ class VaultRepository(private val context: Context) {
         bytes: ByteArray
     ) {
         val resolver = context.contentResolver
-        existingChild?.let { stale ->
-            val staleUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, stale.docId)
-            runCatching { DocumentsContract.deleteDocument(resolver, staleUri) }
+        // Stage a complete safety copy first so a mid-write disconnect never leaves the backup without its header/index.
+        val stagingUri = DocumentsContract.createDocument(resolver, parentDirUri, "application/octet-stream", "$fileName.tmp")
+            ?: throw IllegalStateException("Impossibile preparare $fileName nel backup.")
+        try {
+            resolver.openOutputStream(stagingUri, "w")?.use { output ->
+                output.write(bytes)
+                output.flush()
+            } ?: throw IllegalStateException("Impossibile scrivere $fileName.tmp nel backup.")
+
+            if (existingChild != null) {
+                val existingUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingChild.docId)
+                val overwritten = runCatching {
+                    resolver.openOutputStream(existingUri, "wt")?.use { output ->
+                        output.write(bytes)
+                        output.flush()
+                    } != null
+                }.getOrDefault(false)
+                if (!overwritten) {
+                    DocumentsContract.deleteDocument(resolver, existingUri)
+                    val recreated = DocumentsContract.createDocument(resolver, parentDirUri, mimeType, fileName)
+                        ?: throw IllegalStateException("Impossibile ricreare $fileName nel backup.")
+                    resolver.openOutputStream(recreated, "w")?.use { output ->
+                        output.write(bytes)
+                        output.flush()
+                    } ?: throw IllegalStateException("Impossibile scrivere $fileName nel backup.")
+                }
+            } else {
+                val created = DocumentsContract.createDocument(resolver, parentDirUri, mimeType, fileName)
+                    ?: throw IllegalStateException("Impossibile scrivere $fileName nel backup.")
+                resolver.openOutputStream(created, "w")?.use { output ->
+                    output.write(bytes)
+                    output.flush()
+                } ?: throw IllegalStateException("Impossibile aprire $fileName nel backup.")
+            }
+        } finally {
+            runCatching { DocumentsContract.deleteDocument(resolver, stagingUri) }
         }
-        val created = DocumentsContract.createDocument(resolver, parentDirUri, mimeType, fileName)
-            ?: throw IllegalStateException("Impossibile scrivere $fileName nel backup.")
-        resolver.openOutputStream(created, "w")?.use { output ->
-            output.write(bytes)
-            output.flush()
-        } ?: throw IllegalStateException("Impossibile aprire $fileName nel backup.")
+    }
+
+    private fun readBoundedBytes(input: InputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(4096)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException("File $HEADER_FILE_NAME troppo grande o non valido.")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun replaceLocalFileAtomic(tmpFile: File, targetFile: File) {
@@ -966,15 +1029,24 @@ class VaultRepository(private val context: Context) {
         private const val STREAM_COPY_BUFFER_BYTES = 256 * 1024
         private const val PROGRESS_REPORT_STEP_BYTES = 512L * 1024L
         private const val RESTORE_HEADROOM_BYTES = 64L * 1024L * 1024L
+        private const val MAX_HEADER_BYTES = 64 * 1024
         private const val BLOBS_DIR_NAME = "blobs"
         private const val INDEX_FILE_NAME = "index.enc"
         private const val HEADER_FILE_NAME = "vault_header.json"
         private const val NOMEDIA_NAME = ".nomedia"
+        private val BLOB_NAME_REGEX =
+            Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.fcv$")
+
+        fun isValidBlobFileName(name: String): Boolean = BLOB_NAME_REGEX.matches(name)
     }
 
     private fun saveIndex(masterKey: ByteArray, index: VaultIndex) {
         val jsonBytes = serializeIndex(index).toString().toByteArray(Charsets.UTF_8)
-        ChunkedVaultCrypto.encryptBytes(jsonBytes, indexFile, masterKey)
+        try {
+            ChunkedVaultCrypto.encryptBytes(jsonBytes, indexFile, masterKey)
+        } finally {
+            Arrays.fill(jsonBytes, 0.toByte())
+        }
     }
 
     private fun serializeIndex(index: VaultIndex): JSONObject {
@@ -1034,6 +1106,8 @@ class VaultRepository(private val context: Context) {
             val mediaTypeName = obj.optString("mediaType", VaultMediaType.OTHER.name)
             val mediaType = runCatching { VaultMediaType.valueOf(mediaTypeName) }
                 .getOrDefault(VaultMediaType.OTHER)
+            val blobFileName = obj.getString("blobFileName")
+            require(isValidBlobFileName(blobFileName)) { "Indice cifrato non valido: blob non consentito." }
             items += VaultItem(
                 id = obj.getString("id"),
                 folderId = obj.optString("folderId").takeIf { it.isNotEmpty() },
@@ -1042,7 +1116,7 @@ class VaultRepository(private val context: Context) {
                 mediaType = mediaType,
                 sizeBytes = obj.optLong("sizeBytes", 0L),
                 durationMs = if (obj.has("durationMs")) obj.optLong("durationMs") else null,
-                blobFileName = obj.getString("blobFileName"),
+                blobFileName = blobFileName,
                 createdAt = obj.optLong("createdAt", 0L)
             )
         }

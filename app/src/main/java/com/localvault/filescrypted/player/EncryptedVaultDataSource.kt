@@ -7,6 +7,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import com.localvault.filescrypted.crypto.ChunkedVaultCrypto
+import com.localvault.filescrypted.data.VaultRepository
 import java.io.File
 import java.io.IOException
 import java.util.Arrays
@@ -34,13 +35,17 @@ class EncryptedVaultDataSource(
         if (targetUri.scheme != SCHEME) {
             throw IOException("Schema URI non supportato: ${targetUri.scheme}")
         }
-        val blobFileName = targetUri.host ?: targetUri.path?.removePrefix("/")
-        if (blobFileName.isNullOrBlank() || blobFileName.contains("/") || blobFileName.contains("..")) {
+        if (targetUri.query != null || targetUri.fragment != null || targetUri.userInfo != null) {
+            throw IOException("Parametri URI non consentiti.")
+        }
+        val blobFileName = targetUri.host
+        if (blobFileName.isNullOrBlank() || !VaultRepository.isValidBlobFileName(blobFileName)) {
             throw IOException("Nome blob cifrato non valido.")
         }
 
-        val file = File(blobsDir, blobFileName)
-        if (!file.exists()) {
+        val canonicalBlobsDir = blobsDir.canonicalFile
+        val file = File(canonicalBlobsDir, blobFileName).canonicalFile
+        if (file.parentFile != canonicalBlobsDir || !file.isFile) {
             throw IOException("File cifrato non trovato nel caveau.")
         }
 
@@ -58,8 +63,8 @@ class EncryptedVaultDataSource(
 
         try {
             val totalLength = localReader.plaintextLength
-            if (dataSpec.position > totalLength) {
-                throw IOException("Offset di seek oltre la fine del file.")
+            if (dataSpec.position !in 0L..totalLength) {
+                throw IOException("Offset di seek non valido.")
             }
             position = dataSpec.position
             bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {

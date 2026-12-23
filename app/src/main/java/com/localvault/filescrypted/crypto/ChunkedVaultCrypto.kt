@@ -284,17 +284,25 @@ object ChunkedVaultCrypto {
                 raf.readFully(headerBytes)
                 header = decodeHeader(headerBytes)
 
-                ciphertextChunkStride = header.chunkSize.toLong() + GCM_TAG_BYTES
+                val maxPlaintextPossible = fileSize - HEADER_SIZE.toLong() - GCM_TAG_BYTES.toLong()
+                require(header.plaintextLength <= maxPlaintextPossible) {
+                    "Lunghezza file cifrato non coerente con la dimensione su disco."
+                }
+
+                ciphertextChunkStride = header.chunkSize.toLong() + GCM_TAG_BYTES.toLong()
                 if (header.plaintextLength == 0L) {
                     chunkCount = 1L
-                    expectedFileSize = HEADER_SIZE.toLong() + GCM_TAG_BYTES
+                    expectedFileSize = HEADER_SIZE.toLong() + GCM_TAG_BYTES.toLong()
                 } else {
-                    chunkCount = (header.plaintextLength + header.chunkSize - 1L) / header.chunkSize
+                    val padded = Math.addExact(header.plaintextLength, header.chunkSize.toLong() - 1L)
+                    chunkCount = padded / header.chunkSize.toLong()
                     val fullChunks = chunkCount - 1L
-                    val lastPlainLen = header.plaintextLength - fullChunks * header.chunkSize
-                    expectedFileSize = HEADER_SIZE.toLong() +
-                        fullChunks * ciphertextChunkStride +
-                        lastPlainLen + GCM_TAG_BYTES
+                    val lastPlainLen = header.plaintextLength - Math.multiplyExact(fullChunks, header.chunkSize.toLong())
+                    val fullChunksBytes = Math.multiplyExact(fullChunks, ciphertextChunkStride)
+                    expectedFileSize = Math.addExact(
+                        Math.addExact(HEADER_SIZE.toLong(), fullChunksBytes),
+                        Math.addExact(lastPlainLen, GCM_TAG_BYTES.toLong())
+                    )
                 }
 
                 if (fileSize != expectedFileSize) {
@@ -318,6 +326,10 @@ object ChunkedVaultCrypto {
         fun readAt(plaintextOffset: Long, dest: ByteArray, destOffset: Int, length: Int): Int {
             check(!closed) { "Reader già chiuso." }
             require(plaintextOffset >= 0L) { "Offset negativo: $plaintextOffset" }
+            require(length >= 0) { "Lunghezza negativa: $length" }
+            require(destOffset >= 0 && destOffset <= dest.size - length) {
+                "Intervallo buffer di destinazione non valido."
+            }
             if (length == 0) return 0
             if (plaintextOffset >= header.plaintextLength) return -1
 
@@ -435,6 +447,10 @@ object ChunkedVaultCrypto {
 
         val noncePrefix = ByteArray(NONCE_PREFIX_SIZE)
         buf.get(noncePrefix)
+
+        val reserved = ByteArray(6)
+        buf.get(reserved)
+        require(reserved.all { it == 0.toByte() }) { "Byte riservati dell'intestazione non validi." }
 
         return Header(chunkSize, plaintextLength, fileSalt, noncePrefix)
     }

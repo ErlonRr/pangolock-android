@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -43,7 +45,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,9 +67,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.localvault.filescrypted.BuildConfig
@@ -416,8 +419,13 @@ fun SettingsScreen(
                 )
                 VerifiedRow(
                     icon = Icons.Outlined.ScreenshotMonitor,
-                    title = "Protezione schermata attiva",
-                    subtitle = "FLAG_SECURE blocca screenshot, registrazioni e anteprima nelle app recenti."
+                    title = "Protezione schermata, audio & Google OS",
+                    subtitle = "FLAG_SECURE, SurfaceView.setSecure, allowAudioPlaybackCapture=false, tastiera incognito, Autofill/ContentCapture/Assistant bloccati e EmojiCompat rimosso."
+                )
+                VerifiedRow(
+                    icon = Icons.Outlined.Key,
+                    title = "Crittografia & Keystore hardware",
+                    subtitle = "PBKDF2 600.000 iterazioni per nuove chiavi, AES-256-GCM autenticato, Keystore hardware (nessun fallback debole) e offuscamento R8 in release."
                 )
             }
 
@@ -531,13 +539,22 @@ private fun ChangePasswordDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit
 ) {
-    var currentPassword by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    val currentState = rememberTextFieldState()
+    val newState = rememberTextFieldState()
+    val confirmState = rememberTextFieldState()
     var showPasswords by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    val strength = remember(newPassword) { computeStrength(newPassword) }
+    DisposableEffect(Unit) {
+        onDispose {
+            currentState.clearSecure()
+            newState.clearSecure()
+            confirmState.clearSecure()
+        }
+    }
+
+    val newPwdText = newState.text.toString()
+    val strength = remember(newPwdText) { computeStrength(newPwdText) }
     val strengthColor = when {
         strength < 0.35f -> VaultColors.Danger
         strength < 0.7f -> VaultColors.FileBadge
@@ -550,17 +567,20 @@ private fun ChangePasswordDialog(
         title = { Text("Cambia Master Password", color = VaultColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = currentPassword,
-                    onValueChange = {
-                        currentPassword = it
-                        localError = null
-                    },
+                OutlinedSecureTextField(
+                    state = currentState,
                     label = { Text("Password attuale") },
-                    singleLine = true,
                     enabled = !isBusy,
-                    visualTransformation = if (showPasswords) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    textObfuscationMode = if (showPasswords) {
+                        TextObfuscationMode.Visible
+                    } else {
+                        TextObfuscationMode.Hidden
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false
+                    ),
                     trailingIcon = {
                         IconButton(onClick = { showPasswords = !showPasswords }) {
                             Icon(
@@ -574,22 +594,25 @@ private fun ChangePasswordDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = newPassword,
-                    onValueChange = {
-                        newPassword = it
-                        localError = null
-                    },
-                    label = { Text("Nuova password") },
-                    singleLine = true,
+                OutlinedSecureTextField(
+                    state = newState,
+                    label = { Text("Nuova password (min. ${VaultKeyManager.MIN_PASSWORD_LENGTH} caratteri)") },
                     enabled = !isBusy,
-                    visualTransformation = if (showPasswords) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    textObfuscationMode = if (showPasswords) {
+                        TextObfuscationMode.Visible
+                    } else {
+                        TextObfuscationMode.Hidden
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false
+                    ),
                     colors = vaultTextFieldColors(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (newPassword.isNotEmpty()) {
+                if (newPwdText.isNotEmpty()) {
                     LinearProgressIndicator(
                         progress = { strength },
                         color = strengthColor,
@@ -600,23 +623,26 @@ private fun ChangePasswordDialog(
                             .clip(RoundedCornerShape(3.dp))
                     )
                 }
-                OutlinedTextField(
-                    value = confirmPassword,
-                    onValueChange = {
-                        confirmPassword = it
-                        localError = null
-                    },
+                OutlinedSecureTextField(
+                    state = confirmState,
                     label = { Text("Conferma nuova password") },
-                    singleLine = true,
                     enabled = !isBusy,
-                    visualTransformation = if (showPasswords) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    textObfuscationMode = if (showPasswords) {
+                        TextObfuscationMode.Visible
+                    } else {
+                        TextObfuscationMode.Hidden
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false
+                    ),
                     colors = vaultTextFieldColors(),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = "I backup cifrati creati in precedenza continueranno a usare la vecchia password finché non li aggiorni.",
+                    text = "Nota: cambia la chiave di sblocco senza ricifrare i file (la MVK resta invariata). I vecchi backup mantengono la vecchia password finché non li aggiorni, e la biometria andrà riattivata.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VaultColors.TextSecondary
                 )
@@ -634,12 +660,21 @@ private fun ChangePasswordDialog(
             TextButton(
                 enabled = !isBusy,
                 onClick = {
+                    val cur = currentState.text.toString()
+                    val np = newState.text.toString()
+                    val cp = confirmState.text.toString()
                     when {
-                        currentPassword.isEmpty() -> localError = "Inserisci la password attuale."
-                        newPassword.length < VaultKeyManager.MIN_PASSWORD_LENGTH ->
+                        cur.isEmpty() -> localError = "Inserisci la password attuale."
+                        np.length < VaultKeyManager.MIN_PASSWORD_LENGTH ->
                             localError = "La nuova password deve avere almeno ${VaultKeyManager.MIN_PASSWORD_LENGTH} caratteri."
-                        newPassword != confirmPassword -> localError = "Le nuove password non coincidono."
-                        else -> onConfirm(currentPassword, newPassword)
+                        np != cp -> localError = "Le nuove password non coincidono."
+                        else -> {
+                            localError = null
+                            currentState.clearSecure()
+                            newState.clearSecure()
+                            confirmState.clearSecure()
+                            onConfirm(cur, np)
+                        }
                     }
                 }
             ) {
