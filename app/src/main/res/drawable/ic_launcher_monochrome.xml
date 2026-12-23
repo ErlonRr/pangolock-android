@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield silhouette with even-odd keyhole cutout for Android 13+ themed icons -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,28 L75,36 L75,54 C75,67 66,76.5 54,81 C42,76.5 33,67 33,54 L33,36 Z M54,45.5 C50.7,45.5 48,48.2 48,51.5 C48,53.9 49.4,55.9 51.4,56.9 L50.2,65 L57.8,65 L56.6,56.9 C58.6,55.9 60,53.9 60,51.5 C60,48.2 57.3,45.5 54,45.5 Z" />
+</vector>
