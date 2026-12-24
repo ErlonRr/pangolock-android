@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <string name="common_cancel">Cancelar</string>
     <string name="common_close">Cerrar</string>
@@ -90,7 +90,7 @@
     <string name="unlock_err_cred_unavailable">Clave de credenciales no disponible. Usa tu contraseña maestra.</string>
     <string name="unlock_err_index">Error al abrir el índice cifrado: %1$s</string>
 
-    <string name="bio_prompt_unlock_title">Desbloquear Encrypted Files</string>
+    <string name="bio_prompt_unlock_title">Desbloquear Pangolock</string>
     <string name="bio_prompt_unlock_subtitle">Usa la biometría para abrir la bóveda local</string>
     <string name="bio_prompt_use_password">Usar contraseña</string>
     <string name="bio_prompt_enroll_title">Activar desbloqueo seguro</string>
@@ -194,7 +194,7 @@
     <string name="settings_ver_screen_sub">FLAG_SECURE y Autofill/ContentCapture/AccessibilityDataSensitive reforzados en Activity Y cada ventana Dialog/Sheet, allowAudioPlaybackCapture=false, teclado incógnito y EmojiCompat eliminado.</string>
     <string name="settings_ver_crypto_title">Criptografía y Keystore de hardware</string>
     <string name="settings_ver_crypto_sub">PBKDF2 600.000 iteraciones para claves nuevas, AES-256-GCM autenticado, Keystore por hardware (sin respaldo débil) y ofuscación R8 en release.</string>
-    <string name="settings_footer">Encrypted Files v%1$s • Bóveda local sin conexión</string>
+    <string name="settings_footer">Pangolock v%1$s • Bóveda local sin conexión</string>
 
     <string name="pwd_current_label">Contraseña actual</string>
     <string name="pwd_new_label">Nueva contraseña (mín. %1$d caracteres)</string>
@@ -310,4 +310,17 @@
     <string name="doc_empty_sheet">Hoja vacía.</string>
     <string name="doc_no_results">Sin resultados.</string>
     <string name="doc_sheet_meta">%1$d filas • %2$d columnas</string>
+
+    <string name="pwd_err_choose_different">Elige una contraseña diferente.</string>
+    <string name="pwd_updated_secondary_msg">Contraseña maestra actualizada (600.000 iteraciones).</string>
+    <string name="app_info_title">Información de la app</string>
+    <string name="app_info_body">Pangolock es una bóveda local 100% sin conexión con cifrado AES-256-GCM por bloques, PBKDF2-HMAC-SHA256 y visores internos solo en RAM.\n\nSoftware de código abierto bajo licencia MIT.</string>
+    <string name="hidden_vault_dialog_title">Nueva bóveda oculta</string>
+    <string name="hidden_vault_dialog_desc">Crea una bóveda independiente solo con contraseña (sin biometría). Solo se abre introduciendo su contraseña maestra en la pantalla de desbloqueo.</string>
+    <string name="hidden_vault_restore_btn">Restaurar copia en nueva bóveda</string>
+    <string name="hidden_vault_err_limit">Se alcanzó el límite máximo de %1$d bóvedas.</string>
+    <string name="hidden_vault_err_duplicate_pwd">Esta contraseña ya la usa otra bóveda. Elige una diferente.</string>
+    <string name="hidden_vault_delete_btn">Eliminar esta bóveda</string>
+    <string name="hidden_vault_delete_title">¿Eliminar bóveda permanentemente?</string>
+    <string name="hidden_vault_delete_msg">Introduce la contraseña maestra de esta bóveda para borrar permanentemente sus archivos, miniaturas e índice. Esta acción no se puede deshacer.</string>
 </resources>

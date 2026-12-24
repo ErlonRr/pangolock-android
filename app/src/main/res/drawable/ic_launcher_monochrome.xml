@@ -4,9 +4,13 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Shield silhouette with even-odd keyhole cutout for Android 13+ themed icons -->
+    <!-- Pointy-top hexagonal armored shield silhouette with faceted scale notches and even-odd keyhole cutout for Android 13+ themed icons -->
     <path
         android:fillColor="#FFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M54,28 L75,36 L75,54 C75,67 66,76.5 54,81 C42,76.5 33,67 33,54 L33,36 Z M54,45.5 C50.7,45.5 48,48.2 48,51.5 C48,53.9 49.4,55.9 51.4,56.9 L50.2,65 L57.8,65 L56.6,56.9 C58.6,55.9 60,53.9 60,51.5 C60,48.2 57.3,45.5 54,45.5 Z" />
+        android:pathData="M54,28 L76.5,41 L76.5,67 L54,80 L31.5,67 L31.5,41 Z M54,33.5 L36.3,43.7 L36.3,64.3 L54,74.5 L71.7,64.3 L71.7,43.7 Z M54,36.5 L69,45.2 L69,62.8 L54,71.5 L39,62.8 L39,45.2 Z M54,46.2 C50.5,46.2 47.7,49 47.7,52.5 C47.7,55 49.1,57.1 51.2,58.1 L50,66.2 L58,66.2 L56.8,58.1 C58.9,57.1 60.3,55 60.3,52.5 C60.3,49 57.5,46.2 54,46.2 Z" />
+    <!-- Subtle armored scale facets hugging the top-left and bottom-right hex corners -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,24 L61,28 L54,28 L47,28 Z M80.5,43.5 L76.5,51 L76.5,41 Z M27.5,64.5 L31.5,57 L31.5,67 Z M54,84 L47,80 L61,80 Z" />
 </vector>

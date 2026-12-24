@@ -5,6 +5,22 @@ All notable changes to **Encrypted Files** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-24
+
+### Added
+- **Stealth multi-vault architecture (up to 10 independent vaults)**:
+  - Tap the footer `"Pangolock v2.0.0 ⓘ"` (shown at the bottom of **both the Unlock screen and Settings**) once for harmless app info, or **5× rapidly** to open hidden vault creation (or restore an encrypted backup into a brand-new hidden vault).
+  - **Primary-only biometrics**: hardware biometric unlock always opens only the primary vault; secondary vaults never bind biometrics and have no visible selector or Settings toggle.
+  - **Parallel constant-timing password unlock**: evaluates all vault headers concurrently on `Dispatchers.Default` to pick the matching vault without timing leaks or storing any password/hash.
+  - **Duplicate-password collision prevention**: prevents creating, restoring, or rotating a vault to a password already used by another vault (using a neutral error message during password rotation to preserve plausible deniability).
+  - **Shared random-UUID `blobs/` with isolated indices & backups**: each vault has its own encrypted header (`slots/<uuid>.hdr`), index (`slots/<uuid>.idx`), per-vault storage usage calculation (never leaks hidden vault sizes), standalone incremental encrypted backup, and password-verified deletion for secondary vaults.
+- **Full 7-language localization**: added all new multi-vault strings across `en`, `it`, `es`, `fr`, `de`, `zh`, and `ru`.
+
+### Changed
+- **Full rebrand & package rename to Pangolock**: renamed user-facing strings across all 7 languages plus `applicationId`, `namespace`, Kotlin packages, `PangolockTheme` / `Theme.Pangolock`, `rootProject.name = "Pangolock"`, biometric Keystore aliases, and `VaultTransferService` actions/WakeLock tag from `com.localvault.encryptedfiles` to `com.localvault.pangolock`. Existing `FCV1` encrypted backups remain 100% compatible.
+- **Redesigned dark-geometric app icon**: replaced the shield launcher icon with the new faceted obsidian-and-cyan armored pangolin artwork (`ic_launcher_foreground.png` + matching radial `ic_launcher_background.xml`), hexagonal pangolin monochrome icon for Android 13+ Material You, and matching notification status icon (`ic_stat_vault.xml`).
+- **Simplified `README.md`**: added centered **Pangolock** hero icon, SEO-friendly title (**Pangolock — Encrypted Files**), prominent top privacy/feature badges, and scannable `v2.0.0` documentation.
+
 ## [1.3.0] - 2026-12-24
 
 ### Added

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <string name="common_cancel">Отмена</string>
     <string name="common_close">Закрыть</string>
@@ -90,7 +90,7 @@
     <string name="unlock_err_cred_unavailable">Ключ учётных данных недоступен. Используйте мастер-пароль.</string>
     <string name="unlock_err_index">Ошибка открытия индекса: %1$s</string>
 
-    <string name="bio_prompt_unlock_title">Разблокировать Encrypted Files</string>
+    <string name="bio_prompt_unlock_title">Разблокировать Pangolock</string>
     <string name="bio_prompt_unlock_subtitle">Используйте биометрию для открытия хранилища</string>
     <string name="bio_prompt_use_password">Ввести пароль</string>
     <string name="bio_prompt_enroll_title">Включить защищённый вход</string>
@@ -194,7 +194,7 @@
     <string name="settings_ver_screen_sub">FLAG_SECURE и Autofill/ContentCapture/AccessibilityDataSensitive на Activity И каждом окне Dialog/Sheet, allowAudioPlaybackCapture=false, инкогнито-клавиатура и без EmojiCompat.</string>
     <string name="settings_ver_crypto_title">Криптография и аппаратный Keystore</string>
     <string name="settings_ver_crypto_sub">PBKDF2 600 000 итераций для новых ключей, AES-256-GCM, аппаратный Keystore (без слабого отката) и обфускация R8.</string>
-    <string name="settings_footer">Encrypted Files v%1$s • Офлайн-хранилище</string>
+    <string name="settings_footer">Pangolock v%1$s • Офлайн-хранилище</string>
 
     <string name="pwd_current_label">Текущий пароль</string>
     <string name="pwd_new_label">Новый пароль (мин. %1$d симв.)</string>
@@ -310,4 +310,17 @@
     <string name="doc_empty_sheet">Пустой лист.</string>
     <string name="doc_no_results">Ничего не найдено.</string>
     <string name="doc_sheet_meta">Строк: %1$d • Столбцов: %2$d</string>
+
+    <string name="pwd_err_choose_different">Выберите другой пароль.</string>
+    <string name="pwd_updated_secondary_msg">Мастер-пароль обновлён (600 000 итераций).</string>
+    <string name="app_info_title">О приложении</string>
+    <string name="app_info_body">Pangolock — полностью офлайн локальное хранилище с блочным шифрованием AES-256-GCM, PBKDF2-HMAC-SHA256 и встроенными просмотрщиками только в ОЗУ.\n\nОткрытое ПО под лицензией MIT.</string>
+    <string name="hidden_vault_dialog_title">Новое скрытое хранилище</string>
+    <string name="hidden_vault_dialog_desc">Создайте независимое хранилище только с паролем (без биометрии). Оно открывается исключительно вводом своего мастер-пароля на экране входа.</string>
+    <string name="hidden_vault_restore_btn">Восстановить копию в новое хранилище</string>
+    <string name="hidden_vault_err_limit">Достигнут лимит: максимум %1$d хранилищ.</string>
+    <string name="hidden_vault_err_duplicate_pwd">Этот пароль уже используется другим хранилищем. Выберите другой.</string>
+    <string name="hidden_vault_delete_btn">Удалить это хранилище</string>
+    <string name="hidden_vault_delete_title">Удалить хранилище навсегда?</string>
+    <string name="hidden_vault_delete_msg">Введите мастер-пароль этого хранилища, чтобы навсегда удалить все его файлы, превью и индекс с устройства. Действие необратимо.</string>
 </resources>

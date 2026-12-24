@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <string name="common_cancel">取消</string>
     <string name="common_close">关闭</string>
@@ -90,7 +90,7 @@
     <string name="unlock_err_cred_unavailable">凭据密钥不可用，请使用主密码。</string>
     <string name="unlock_err_index">打开加密索引失败：%1$s</string>
 
-    <string name="bio_prompt_unlock_title">解锁 Encrypted Files</string>
+    <string name="bio_prompt_unlock_title">解锁 Pangolock</string>
     <string name="bio_prompt_unlock_subtitle">使用生物识别打开本地保险箱</string>
     <string name="bio_prompt_use_password">使用密码</string>
     <string name="bio_prompt_enroll_title">启用安全解锁</string>
@@ -194,7 +194,7 @@
     <string name="settings_ver_screen_sub">Activity 及所有 Dialog/Sheet 窗口均启用 FLAG_SECURE 与 Autofill/ContentCapture/AccessibilityDataSensitive 防护，禁用音频捕获与 EmojiCompat，使用无痕键盘。</string>
     <string name="settings_ver_crypto_title">加密与硬件 Keystore</string>
     <string name="settings_ver_crypto_sub">新密钥使用 PBKDF2 600,000 次迭代、AES-256-GCM 认证加密、硬件 Keystore（无弱回退）及 R8 混淆。</string>
-    <string name="settings_footer">Encrypted Files v%1$s • 离线本地保险箱</string>
+    <string name="settings_footer">Pangolock v%1$s • 离线本地保险箱</string>
 
     <string name="pwd_current_label">当前密码</string>
     <string name="pwd_new_label">新密码（至少 %1$d 个字符）</string>
@@ -310,4 +310,17 @@
     <string name="doc_empty_sheet">空工作表。</string>
     <string name="doc_no_results">未找到匹配结果。</string>
     <string name="doc_sheet_meta">%1$d 行 • %2$d 列</string>
+
+    <string name="pwd_err_choose_different">请选择其他密码。</string>
+    <string name="pwd_updated_secondary_msg">主密码已更新（600,000 次迭代）。</string>
+    <string name="app_info_title">应用信息</string>
+    <string name="app_info_body">Pangolock 是一款 100% 离线本地加密保险箱，采用 AES-256-GCM 分块加密、PBKDF2-HMAC-SHA256 密钥派生及纯内存内置查看器。\n\n基于 MIT 许可证开源。</string>
+    <string name="hidden_vault_dialog_title">新建隐藏保险箱</string>
+    <string name="hidden_vault_dialog_desc">创建一个仅限密码保护的独立保险箱（无生物识别）。仅在解锁界面输入其主密码时打开。</string>
+    <string name="hidden_vault_restore_btn">将备份恢复至新保险箱</string>
+    <string name="hidden_vault_err_limit">已达到最多 %1$d 个保险箱的上限。</string>
+    <string name="hidden_vault_err_duplicate_pwd">该密码已被其他保险箱使用，请更换密码。</string>
+    <string name="hidden_vault_delete_btn">删除此保险箱</string>
+    <string name="hidden_vault_delete_title">永久删除此保险箱？</string>
+    <string name="hidden_vault_delete_msg">输入此保险箱的主密码以永久删除其全部文件、缩略图和索引。此操作无法撤销。</string>
 </resources>

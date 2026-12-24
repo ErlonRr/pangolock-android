@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <string name="common_cancel">Abbrechen</string>
     <string name="common_close">Schließen</string>
@@ -90,7 +90,7 @@
     <string name="unlock_err_cred_unavailable">Anmeldeschlüssel nicht verfügbar. Nutze das Master-Passwort.</string>
     <string name="unlock_err_index">Fehler beim Öffnen des verschlüsselten Index: %1$s</string>
 
-    <string name="bio_prompt_unlock_title">Encrypted Files entsperren</string>
+    <string name="bio_prompt_unlock_title">Pangolock entsperren</string>
     <string name="bio_prompt_unlock_subtitle">Nutze Biometrie zum Öffnen des lokalen Tresors</string>
     <string name="bio_prompt_use_password">Passwort verwenden</string>
     <string name="bio_prompt_enroll_title">Sichere Entsperrung aktivieren</string>
@@ -194,7 +194,7 @@
     <string name="settings_ver_screen_sub">FLAG_SECURE und Autofill/ContentCapture/AccessibilityDataSensitive auf Activity UND jedem Dialog/Sheet, allowAudioPlaybackCapture=false, Inkognito-Tastatur, EmojiCompat entfernt.</string>
     <string name="settings_ver_crypto_title">Kryptografie &amp; Hardware-Keystore</string>
     <string name="settings_ver_crypto_sub">PBKDF2 600.000 Iterationen für neue Schlüssel, AES-256-GCM, Hardware-Keystore (kein schwacher Fallback) und R8-Minifizierung.</string>
-    <string name="settings_footer">Encrypted Files v%1$s • Offline-Tresor</string>
+    <string name="settings_footer">Pangolock v%1$s • Offline-Tresor</string>
 
     <string name="pwd_current_label">Aktuelles Passwort</string>
     <string name="pwd_new_label">Neues Passwort (mind. %1$d Zeichen)</string>
@@ -310,4 +310,17 @@
     <string name="doc_empty_sheet">Leeres Blatt.</string>
     <string name="doc_no_results">Keine Treffer.</string>
     <string name="doc_sheet_meta">%1$d Zeilen • %2$d Spalten</string>
+
+    <string name="pwd_err_choose_different">Wähle ein anderes Passwort.</string>
+    <string name="pwd_updated_secondary_msg">Master-Passwort aktualisiert (600.000 Iterationen).</string>
+    <string name="app_info_title">App-Info</string>
+    <string name="app_info_body">Pangolock ist ein 100% lokaler Offline-Tresor mit AES-256-GCM-Blockverschlüsselung, PBKDF2-HMAC-SHA256 und reinen RAM-Viewern.\n\nOpen-Source-Software unter MIT-Lizenz.</string>
+    <string name="hidden_vault_dialog_title">Neuer versteckter Tresor</string>
+    <string name="hidden_vault_dialog_desc">Erstelle einen unabhängigen Tresor nur mit Passwort (ohne Biometrie). Er öffnet sich nur durch Eingabe seines Master-Passworts auf dem Sperrbildschirm.</string>
+    <string name="hidden_vault_restore_btn">Backup in neuen Tresor wiederherstellen</string>
+    <string name="hidden_vault_err_limit">Maximales Limit von %1$d Tresoren erreicht.</string>
+    <string name="hidden_vault_err_duplicate_pwd">Dieses Passwort wird bereits von einem anderen Tresor verwendet. Wähle ein anderes.</string>
+    <string name="hidden_vault_delete_btn">Diesen Tresor löschen</string>
+    <string name="hidden_vault_delete_title">Tresor endgültig löschen?</string>
+    <string name="hidden_vault_delete_msg">Gib das Master-Passwort dieses Tresors ein, um alle Dateien, Miniaturen und den Index endgültig zu löschen. Nicht rückgängig zu machen.</string>
 </resources>

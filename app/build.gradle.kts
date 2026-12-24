@@ -20,15 +20,15 @@ val hasReleaseSigning = keystorePropsFile.isFile &&
     }
 
 android {
-    namespace = "com.localvault.encryptedfiles"
+    namespace = "com.localvault.pangolock"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.localvault.encryptedfiles"
+        applicationId = "com.localvault.pangolock"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "2.0.0"
     }
 
     if (hasReleaseSigning) {

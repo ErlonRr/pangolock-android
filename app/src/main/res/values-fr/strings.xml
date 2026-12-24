@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <string name="common_cancel">Annuler</string>
     <string name="common_close">Fermer</string>
@@ -90,7 +90,7 @@
     <string name="unlock_err_cred_unavailable">Clé d\'identification indisponible. Utilisez votre mot de passe maître.</string>
     <string name="unlock_err_index">Erreur d\'ouverture de l\'index chiffré : %1$s</string>
 
-    <string name="bio_prompt_unlock_title">Déverrouiller Encrypted Files</string>
+    <string name="bio_prompt_unlock_title">Déverrouiller Pangolock</string>
     <string name="bio_prompt_unlock_subtitle">Utilisez la biométrie pour ouvrir le coffre local</string>
     <string name="bio_prompt_use_password">Utiliser le mot de passe</string>
     <string name="bio_prompt_enroll_title">Activer le déverrouillage sécurisé</string>
@@ -194,7 +194,7 @@
     <string name="settings_ver_screen_sub">FLAG_SECURE et Autofill/ContentCapture/AccessibilityDataSensitive renforcés sur Activity ET chaque fenêtre Dialog/Sheet, allowAudioPlaybackCapture=false, clavier incognito et EmojiCompat retiré.</string>
     <string name="settings_ver_crypto_title">Cryptographie et Keystore matériel</string>
     <string name="settings_ver_crypto_sub">PBKDF2 600 000 itérations pour les nouvelles clés, AES-256-GCM authentifié, Keystore matériel (aucun repli faible) et minification R8.</string>
-    <string name="settings_footer">Encrypted Files v%1$s • Coffre local hors ligne</string>
+    <string name="settings_footer">Pangolock v%1$s • Coffre local hors ligne</string>
 
     <string name="pwd_current_label">Mot de passe actuel</string>
     <string name="pwd_new_label">Nouveau mot de passe (min. %1$d caractères)</string>
@@ -310,4 +310,17 @@
     <string name="doc_empty_sheet">Feuille vide.</string>
     <string name="doc_no_results">Aucun résultat trouvé.</string>
     <string name="doc_sheet_meta">%1$d lignes • %2$d colonnes</string>
+
+    <string name="pwd_err_choose_different">Choisissez un autre mot de passe.</string>
+    <string name="pwd_updated_secondary_msg">Mot de passe maître mis à jour (600 000 itérations).</string>
+    <string name="app_info_title">Infos sur l\'application</string>
+    <string name="app_info_body">Pangolock est un coffre local 100% hors ligne avec chiffrement AES-256-GCM par blocs, PBKDF2-HMAC-SHA256 et lecteurs internes en RAM uniquement.\n\nLogiciel open source sous licence MIT.</string>
+    <string name="hidden_vault_dialog_title">Nouveau coffre caché</string>
+    <string name="hidden_vault_dialog_desc">Créez un coffre indépendant protégé uniquement par mot de passe (sans biométrie). Il s\'ouvre uniquement en saisissant son mot de passe maître sur l\'écran de déverrouillage.</string>
+    <string name="hidden_vault_restore_btn">Restaurer une sauvegarde dans un nouveau coffre</string>
+    <string name="hidden_vault_err_limit">Limite maximale de %1$d coffres atteinte.</string>
+    <string name="hidden_vault_err_duplicate_pwd">Ce mot de passe est déjà utilisé par un autre coffre. Choisissez-en un autre.</string>
+    <string name="hidden_vault_delete_btn">Supprimer ce coffre</string>
+    <string name="hidden_vault_delete_title">Supprimer définitivement le coffre ?</string>
+    <string name="hidden_vault_delete_msg">Saisissez le mot de passe maître de ce coffre pour supprimer définitivement tous ses fichiers, miniatures et son index. Action irréversible.</string>
 </resources>

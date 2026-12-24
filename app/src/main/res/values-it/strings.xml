@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <!-- Common -->
     <string name="common_cancel">Annulla</string>
@@ -96,7 +96,7 @@
     <string name="unlock_err_index">Errore apertura indice cifrato: %1$s</string>
 
     <!-- Biometric Prompts & Onboarding -->
-    <string name="bio_prompt_unlock_title">Sblocca Encrypted Files</string>
+    <string name="bio_prompt_unlock_title">Sblocca Pangolock</string>
     <string name="bio_prompt_unlock_subtitle">Usa la biometria per aprire il caveau locale</string>
     <string name="bio_prompt_use_password">Usa password</string>
     <string name="bio_prompt_enroll_title">Attiva sblocco sicuro</string>
@@ -202,7 +202,7 @@
     <string name="settings_ver_screen_sub">FLAG_SECURE e Autofill/ContentCapture/AccessibilityDataSensitive bloccati su Activity E ogni finestra Dialog/Sheet, allowAudioPlaybackCapture=false, tastiera incognito ed EmojiCompat rimosso.</string>
     <string name="settings_ver_crypto_title">Crittografia &amp; Keystore hardware</string>
     <string name="settings_ver_crypto_sub">PBKDF2 600.000 iterazioni per nuove chiavi, AES-256-GCM autenticato, Keystore hardware (nessun fallback debole) e offuscamento R8 in release.</string>
-    <string name="settings_footer">Encrypted Files v%1$s • Offline Local Vault</string>
+    <string name="settings_footer">Pangolock v%1$s • Offline Local Vault</string>
 
     <!-- Change Password Dialog -->
     <string name="pwd_current_label">Password attuale</string>
@@ -323,4 +323,18 @@
     <string name="doc_empty_sheet">Foglio vuoto.</string>
     <string name="doc_no_results">Nessun risultato trovato.</string>
     <string name="doc_sheet_meta">%1$d righe • %2$d colonne</string>
+
+    <!-- Multi-Vault & App Info (v2.0.0) -->
+    <string name="pwd_err_choose_different">Scegli una password diversa.</string>
+    <string name="pwd_updated_secondary_msg">Master Password aggiornata (600.000 iterazioni).</string>
+    <string name="app_info_title">Info app</string>
+    <string name="app_info_body">Pangolock è un caveau locale 100% offline con crittografia a blocchi AES-256-GCM, derivazione chiavi PBKDF2-HMAC-SHA256 e lettori interni solo in RAM.\n\nSoftware open-source rilasciato con licenza MIT.</string>
+    <string name="hidden_vault_dialog_title">Nuovo caveau nascosto</string>
+    <string name="hidden_vault_dialog_desc">Crea un caveau indipendente protetto solo da password (senza biometria). Si apre solo inserendo la sua Master Password nella schermata di sblocco.</string>
+    <string name="hidden_vault_restore_btn">Ripristina backup in nuovo caveau</string>
+    <string name="hidden_vault_err_limit">Limite massimo di %1$d caveau raggiunto.</string>
+    <string name="hidden_vault_err_duplicate_pwd">Questa password è già usata da un altro caveau. Scegli una password diversa.</string>
+    <string name="hidden_vault_delete_btn">Elimina questo caveau</string>
+    <string name="hidden_vault_delete_title">Eliminare definitivamente il caveau?</string>
+    <string name="hidden_vault_delete_msg">Inserisci la Master Password di questo caveau per eliminare definitivamente tutti i suoi file, miniature e indice dal dispositivo. Operazione irreversibile.</string>
 </resources>

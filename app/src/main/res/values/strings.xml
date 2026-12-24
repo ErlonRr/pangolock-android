@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Encrypted Files</string>
+    <string name="app_name">Pangolock</string>
 
     <!-- Common -->
     <string name="common_cancel">Cancel</string>
@@ -96,7 +96,7 @@
     <string name="unlock_err_index">Error opening encrypted index: %1$s</string>
 
     <!-- Biometric Prompts & Onboarding -->
-    <string name="bio_prompt_unlock_title">Unlock Encrypted Files</string>
+    <string name="bio_prompt_unlock_title">Unlock Pangolock</string>
     <string name="bio_prompt_unlock_subtitle">Use biometrics to open the local vault</string>
     <string name="bio_prompt_use_password">Use password</string>
     <string name="bio_prompt_enroll_title">Enable secure unlock</string>
@@ -202,7 +202,7 @@
     <string name="settings_ver_screen_sub">FLAG_SECURE and Autofill/ContentCapture/AccessibilityDataSensitive hardened on Activity AND every Dialog/Sheet window, allowAudioPlaybackCapture=false, incognito keyboard, and EmojiCompat removed.</string>
     <string name="settings_ver_crypto_title">Cryptography &amp; hardware Keystore</string>
     <string name="settings_ver_crypto_sub">PBKDF2 600,000 iterations for new keys, authenticated AES-256-GCM, hardware-gated Keystore (no weak fallback), and R8 release minification.</string>
-    <string name="settings_footer">Encrypted Files v%1$s • Offline Local Vault</string>
+    <string name="settings_footer">Pangolock v%1$s • Offline Local Vault</string>
 
     <!-- Change Password Dialog -->
     <string name="pwd_current_label">Current password</string>
@@ -323,4 +323,18 @@
     <string name="doc_empty_sheet">Empty sheet.</string>
     <string name="doc_no_results">No results found.</string>
     <string name="doc_sheet_meta">%1$d rows • %2$d columns</string>
+
+    <!-- Multi-Vault & App Info (v2.0.0) -->
+    <string name="pwd_err_choose_different">Choose a different password.</string>
+    <string name="pwd_updated_secondary_msg">Master Password updated (600,000 iterations).</string>
+    <string name="app_info_title">App info</string>
+    <string name="app_info_body">Pangolock is a 100% offline local vault using AES-256-GCM chunked encryption, PBKDF2-HMAC-SHA256 key derivation, and RAM-only internal media/document viewers.\n\nOpen-source software licensed under the MIT License.</string>
+    <string name="hidden_vault_dialog_title">New hidden vault</string>
+    <string name="hidden_vault_dialog_desc">Create an independent password-only vault (no biometrics). It can only be opened by entering its Master Password on the unlock screen.</string>
+    <string name="hidden_vault_restore_btn">Restore backup into new vault</string>
+    <string name="hidden_vault_err_limit">Maximum limit of %1$d vaults reached.</string>
+    <string name="hidden_vault_err_duplicate_pwd">This password is already used by another vault. Choose a different password.</string>
+    <string name="hidden_vault_delete_btn">Delete this vault</string>
+    <string name="hidden_vault_delete_title">Delete vault permanently?</string>
+    <string name="hidden_vault_delete_msg">Enter this vault\'s Master Password to permanently delete all of its files, thumbnails, and index from this device. This cannot be undone.</string>
 </resources>
