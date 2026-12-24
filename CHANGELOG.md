@@ -5,6 +5,24 @@ All notable changes to **Encrypted Files** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-24
+
+### Added
+- **Full 7-language localization**: Localized the entire app, notifications, and biometric prompts into **English** (default fallback), **Italian**, **Spanish**, **French**, **German**, **Simplified Chinese**, and **Russian**, with Android 13+ per-app language picker support (`res/xml/locales_config.xml`).
+- **First-run biometric unlock onboarding**: Prompts new users immediately after creating a vault to enable hardware-backed biometric unlock (when available) and notes that encrypted previews are enabled by default in Settings.
+- **Offline background transfer engine (`VaultTransferService`)**: Added a `dataSync` foreground service with a bounded `PARTIAL_WAKE_LOCK` (6-hour safety timeout) so multi-GB imports, encrypted backups, restores, and exports continue reliably when switching apps or locking the screen, preventing Android's Cached Apps Freezer and Doze from pausing transfers. Includes Android 15+ `onTimeout` graceful cancellation and a privacy-safe `VISIBILITY_SECRET` progress notification (zero filenames or folder paths exposed) with an inline **Cancel** action. Zero network permissions retained.
+- **RAM-only internal document viewers & encrypted previews (`PDF`, `DOCX`, `XLSX`, `TXT`/code)**: Added zero-dependency `DocumentParser` (with ZIP-bomb & XXE limits) and `DocumentViewerDialog` with in-document search, font-size controls, DOCX headings/bullets/tables, and multi-sheet XLSX tables; hardened `PdfViewerDialog` with kernel `Os.memfd_create` on API 30+ and conflict-free pinch-to-zoom alongside smooth vertical scrolling; added encrypted WebP thumbnail previews for PDF, DOCX, XLSX, and plain-text files inside `ThumbnailStore`.
+
+### Security
+- **Dialog & Sheet window hardening (`HardenDialogWindow`)**: Explicitly applied `FLAG_SECURE`, `IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS`, `IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS`, and API 34+ `ACCESSIBILITY_DATA_SENSITIVE_YES` to every separate Android `Window` opened by `Dialog` and `ModalBottomSheet` overlays (document viewers, PDF/image/video/audio players, settings/password/restore/onboarding/file-action dialogs).
+
+### Changed
+- **Package & identifier rename**: Renamed `applicationId`, `namespace`, Kotlin packages, theme symbols (`EncryptedFilesTheme` / `Theme.EncryptedFiles`), project name (`EncryptedFiles`), and biometric Keystore aliases from `com.localvault.filescrypted` to `com.localvault.encryptedfiles`. Existing `FCV1` encrypted backups remain 100% compatible.
+- **High-contrast Settings switches**: Improved OFF-state visibility on dark obsidian cards using a light thumb, elevated track, and visible border (`vaultSwitchColors()`).
+
+### Fixed
+- **PDF & Image recycled-bitmap crash**: Removed synchronous `Bitmap.recycle()` calls inside Compose `DisposableEffect` in `PdfPageCard` and `ImageViewerDialog` that caused `Canvas: trying to use a recycled bitmap` crashes during `RecordingCanvas` drawing; cached `asImageBitmap()` cleanly via `remember`.
+
 ## [1.2.0] - 2026-12-24
 
 ### Added

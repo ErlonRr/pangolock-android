@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Encrypted Files</string>
+
+    <!-- Common -->
+    <string name="common_cancel">Annulla</string>
+    <string name="common_close">Chiudi</string>
+    <string name="common_save">Salva</string>
+    <string name="common_delete">Elimina</string>
+    <string name="common_continue">Continua</string>
+    <string name="common_back">Indietro</string>
+    <string name="common_search">Cerca</string>
+    <string name="common_settings">Impostazioni</string>
+    <string name="common_name">Nome</string>
+    <string name="common_open">Apri</string>
+    <string name="common_select">Seleziona</string>
+    <string name="common_rename">Rinomina</string>
+    <string name="common_move_to">Sposta in…</string>
+    <string name="common_export_plaintext">Esporta (in chiaro)</string>
+    <string name="common_export_folder_plaintext">Esporta cartella (in chiaro)</string>
+    <string name="common_previous">Precedente</string>
+    <string name="common_next">Successiva</string>
+    <string name="common_play">Riproduci</string>
+    <string name="common_pause">Pausa</string>
+    <string name="common_stop">Ferma riproduzione</string>
+    <string name="common_add">Aggiungi</string>
+    <string name="common_ram_only">Solo RAM</string>
+    <string name="common_not_now">Non ora</string>
+    <string name="common_enable_now">Attiva ora</string>
+    <string name="common_ok">OK</string>
+    <string name="common_unknown_error">errore sconosciuto</string>
+    <string name="common_invalid_format">formato non valido</string>
+    <string name="common_show_password">Mostra password</string>
+    <string name="common_hide_password">Nascondi password</string>
+
+    <!-- Filters & Sort -->
+    <string name="filter_all">Tutti</string>
+    <string name="filter_video">Video</string>
+    <string name="filter_audio">Audio</string>
+    <string name="filter_image">Foto</string>
+    <string name="filter_file">File</string>
+    <string name="sort_label">Ordina</string>
+    <string name="sort_date_desc">Più recenti</string>
+    <string name="sort_name_asc">Nome A–Z</string>
+    <string name="sort_size_desc">Dimensione</string>
+    <string name="sort_type">Tipo</string>
+    <string name="view_list">Vista lista</string>
+    <string name="view_grid">Vista griglia</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_subtitle">Crea la tua Master Password per inizializzare il caveau cifrato locale.</string>
+    <string name="setup_pill_zero_net">Zero rete</string>
+    <string name="setup_pill_aes">AES-256-GCM</string>
+    <string name="setup_pill_ram">Solo RAM</string>
+    <string name="setup_pwd_label">Master Password (min. %1$d caratteri)</string>
+    <string name="setup_pwd_confirm">Conferma Master Password</string>
+    <string name="setup_strength_weak">Debole</string>
+    <string name="setup_strength_medium">Media</string>
+    <string name="setup_strength_strong">Forte</string>
+    <string name="setup_err_min_len">Inserisci almeno %1$d caratteri.</string>
+    <string name="setup_err_mismatch">Le password non coincidono.</string>
+    <string name="setup_creating">Creazione chiavi…</string>
+    <string name="setup_create_btn">Crea caveau locale</string>
+    <string name="setup_restore_btn">Ripristina da backup cifrato</string>
+    <string name="setup_footer">Ricorda la password: non viene salvata da nessuna parte e non esiste alcun recupero remoto. Dopo la creazione potrai attivare anche lo sblocco biometrico.</string>
+
+    <!-- Restore Dialog -->
+    <string name="restore_title">Ripristina backup cifrato</string>
+    <string name="restore_found_files">Trovati %1$d file cifrati (%2$s).</string>
+    <string name="restore_available_space">Spazio disponibile sul telefono: %1$s</string>
+    <string name="restore_low_space">Libera spazio sul dispositivo prima di ripristinare.</string>
+    <string name="restore_pwd_label">Master Password del backup</string>
+    <string name="restore_btn">Ripristina</string>
+    <string name="restore_err_empty_pwd">Inserisci la Master Password del backup.</string>
+    <string name="restore_err_wrong_pwd">Master Password errata o header non valido.</string>
+    <string name="restore_err_invalid_dir">Cartella di backup non valida.</string>
+    <string name="restore_cancelled">Ripristino annullato. Puoi riprendere selezionando di nuovo la cartella di backup.</string>
+    <string name="restore_error">Errore ripristino: %1$s</string>
+
+    <!-- Unlock Screen -->
+    <string name="unlock_subtitle_bio">Usa l\'impronta digitale o la Master Password.</string>
+    <string name="unlock_subtitle_pwd">Inserisci la Master Password per sbloccare il caveau.</string>
+    <string name="unlock_bio_btn">Sblocca con impronta / volto</string>
+    <string name="unlock_or_pwd">oppure password</string>
+    <string name="unlock_pwd_label">Master Password</string>
+    <string name="unlock_with_pwd_btn">Sblocca con password</string>
+    <string name="unlock_btn">Sblocca</string>
+    <string name="unlock_busy">Sblocco in corso…</string>
+    <string name="unlock_err_empty">Inserisci la Master Password.</string>
+    <string name="unlock_err_wrong">Password errata.</string>
+    <string name="unlock_err_wrong_cooldown">Password errata (%1$d tentativi). Attendi %2$d secondi.</string>
+    <string name="unlock_err_locked">Troppi tentativi errati. Riprova tra %1$d secondi.</string>
+    <string name="unlock_err_bio_invalid">Chiave biometrica non valida (biometria cambiata?). Usa la Master Password.</string>
+    <string name="unlock_err_bio_failed">Sblocco biometrico fallito. Usa la Master Password.</string>
+    <string name="unlock_err_cred_unavailable">Chiave credenziali non disponibile. Usa la Master Password.</string>
+    <string name="unlock_err_index">Errore apertura indice cifrato: %1$s</string>
+
+    <!-- Biometric Prompts & Onboarding -->
+    <string name="bio_prompt_unlock_title">Sblocca Encrypted Files</string>
+    <string name="bio_prompt_unlock_subtitle">Usa la biometria per aprire il caveau locale</string>
+    <string name="bio_prompt_use_password">Usa password</string>
+    <string name="bio_prompt_enroll_title">Attiva sblocco sicuro</string>
+    <string name="bio_prompt_enroll_subtitle">Conferma per proteggere la chiave del caveau nel Keystore hardware</string>
+    <string name="bio_desc_strong">Biometria forte Classe 3 (AndroidKeyStore hardware)</string>
+    <string name="bio_desc_devcred">Biometria forte / PIN dispositivo (Keystore autenticato)</string>
+    <string name="bio_unavailable_reason">Richiede biometria forte hardware (Classe 3) o blocco dispositivo Android 11+ per proteggere le chiavi nel Keystore.</string>
+    <string name="bio_not_enrolled">Configura prima un\'impronta o volto forte nelle impostazioni Android.</string>
+    <string name="bio_enroll_error_strong">AndroidKeyStore non ha generato una chiave Classe 3 su questo dispositivo. Usa la Master Password.</string>
+    <string name="bio_enroll_error">Errore biometria (%1$d): %2$s</string>
+    <string name="bio_enroll_failed">Impossibile avviare la biometria: %1$s</string>
+    <string name="bio_prompt_error">Errore prompt biometrico: %1$s</string>
+    <string name="bio_activated_strong">Sblocco biometrico forte attivato.</string>
+    <string name="bio_activated_devcred">Sblocco hardware dispositivo attivato (AndroidKeyStore).</string>
+    <string name="bio_activation_error">Errore attivazione biometria: %1$s</string>
+    <string name="bio_disabled">Sblocco biometrico disattivato.</string>
+    <string name="bio_open_settings_hint">Apri Impostazioni &gt; Sicurezza per configurare la biometria.</string>
+    <string name="onboarding_bio_title">Vuoi attivare la biometria?</string>
+    <string name="onboarding_bio_body">Apri il caveau più velocemente con impronta o volto protetti dal Keystore hardware.\n\nLe anteprime cifrate per foto, video e documenti (PDF, DOCX, XLSX, TXT) sono già attive di default e puoi gestirle in qualsiasi momento dalle Impostazioni.</string>
+
+    <!-- Home Screen -->
+    <string name="home_vault_subtitle">AES-256-GCM • Solo locale</string>
+    <string name="home_lock_vault">Blocca caveau</string>
+    <string name="home_search_hint">Cerca cartelle o file…</string>
+    <string name="home_selected_count">%1$d selezionati</string>
+    <string name="home_select_all">Seleziona tutto</string>
+    <string name="home_quick_folder">Cartella</string>
+    <string name="home_quick_file">File</string>
+    <string name="home_quick_new">Nuova</string>
+    <string name="home_home_root">Home (principale)</string>
+    <string name="home_items_count">%1$d elementi</string>
+    <string name="home_section_folders">CARTELLE</string>
+    <string name="home_section_files">FILE</string>
+    <string name="home_empty_title">Questa cartella è vuota</string>
+    <string name="home_empty_subtitle">Importa una cartella intera (con sottocartelle) o singoli file per cifrarli nel caveau.</string>
+    <string name="home_empty_filtered">Nessun elemento corrisponde al filtro o alla ricerca.</string>
+    <string name="home_empty_import_folder">Importa cartella</string>
+    <string name="home_empty_import_files">Importa file</string>
+    <string name="home_empty_new_folder">Nuova cartella vuota</string>
+    <string name="home_add_sheet_title">Aggiungi al caveau</string>
+    <string name="home_new_folder">Nuova cartella</string>
+    <string name="home_new_folder_sub">Crea una cartella (anche dentro altre cartelle)</string>
+    <string name="home_import_folder">Importa cartella intera (bulk)</string>
+    <string name="home_import_folder_sub">Importa una cartella con tutte le sottocartelle e i file (video, audio, foto, doc)</string>
+    <string name="home_import_files">Importa file</string>
+    <string name="home_import_files_sub">Video, audio, foto, PDF o documenti tramite Storage Access Framework</string>
+    <string name="home_rename_folder">Rinomina cartella</string>
+    <string name="home_delete_folder">Elimina cartella</string>
+    <string name="home_delete_folder_msg">Eliminare definitivamente \"%1$s\" e tutto il suo contenuto?</string>
+    <string name="home_rename_file">Rinomina file</string>
+    <string name="home_delete_file">Elimina file</string>
+    <string name="home_delete_file_msg">Eliminare definitivamente \"%1$s\" dal caveau?</string>
+    <string name="home_delete_selected_title">Elimina %1$d file</string>
+    <string name="home_delete_selected_msg">Eliminare definitivamente i %1$d file selezionati dal caveau?</string>
+    <string name="home_export_folder_title">Esporta cartella in chiaro</string>
+    <string name="home_export_folder_msg">\"%1$s\" verrà salvata non cifrata nella cartella esterna scelta. Altre app potranno leggerla. Continuare?</string>
+    <string name="home_export_file_title">Esporta file in chiaro</string>
+    <string name="home_export_file_msg">\"%1$s\" verrà salvato non cifrato nella posizione esterna scelta. Altre app potranno leggerlo. Continuare?</string>
+    <string name="home_file_actions">Azioni file</string>
+    <string name="home_folder_actions">Azioni cartella</string>
+    <string name="home_move_title_one">Sposta 1 file</string>
+    <string name="home_move_title_many">Sposta %1$d file</string>
+    <string name="home_playing">In riproduzione</string>
+    <string name="home_btn_create">Crea</string>
+    <string name="home_btn_move">Sposta</string>
+    <string name="home_picker_file_error">Impossibile aprire il selettore file.</string>
+    <string name="home_picker_folder_error">Impossibile aprire il selettore cartelle.</string>
+    <string name="home_picker_backup_error">Impossibile aprire il selettore backup.</string>
+    <string name="home_picker_export_error">Impossibile aprire il selettore di salvataggio.</string>
+    <string name="home_picker_export_folder_error">Impossibile aprire il selettore cartella export.</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_section_security">ACCESSO &amp; SICUREZZA</string>
+    <string name="settings_bio_title">Sblocco biometrico</string>
+    <string name="settings_status_on">Attivo</string>
+    <string name="settings_status_off">Disattivo</string>
+    <string name="settings_bio_not_enrolled">Nessuna impronta o volto registrato su Android</string>
+    <string name="settings_bio_auto_title">Chiedi impronta all\'apertura</string>
+    <string name="settings_bio_auto_sub">Mostra subito il prompt biometrico nella schermata di sblocco</string>
+    <string name="settings_bio_open_android">Apri impostazioni biometria Android</string>
+    <string name="settings_autolock_title">Blocco automatico in background</string>
+    <string name="settings_autolock_sub">Quanto tempo il caveau resta sbloccato quando esci dall\'app</string>
+    <string name="settings_autolock_immediate">Immediato</string>
+    <string name="settings_autolock_30s">30 sec</string>
+    <string name="settings_autolock_2m">2 min</string>
+    <string name="settings_change_pwd_title">Cambia Master Password</string>
+    <string name="settings_change_pwd_sub">Aggiorna solo la chiave di sblocco (istantaneo anche con 50 GB)</string>
+    <string name="settings_section_gallery">GALLERIA &amp; PRESTAZIONI</string>
+    <string name="settings_thumbs_title">Anteprime cifrate (media e doc)</string>
+    <string name="settings_thumbs_sub">Miniature 256×256 WebP cifrate per foto, video, PDF, DOCX, XLSX e TXT (cache RAM max 16 MB, azzerata al blocco)</string>
+    <string name="settings_section_backup">BACKUP &amp; ARCHIVIAZIONE</string>
+    <string name="settings_storage_meta">%1$d cartelle • %2$d file in filesDir/vault/</string>
+    <string name="settings_backup_desc">Backup cifrato incrementale: copia solo i file nuovi o modificati (già cifrati AES-256-GCM) su cartella locale o SSD/chiavetta USB-C.</string>
+    <string name="settings_backup_btn">Avvia / Aggiorna backup cifrato</string>
+    <string name="settings_section_privacy">PRIVACY &amp; PLAYER INTERNI VERIFICATI</string>
+    <string name="settings_ver_players_title">Player 100% interni (zero app esterne)</string>
+    <string name="settings_ver_players_sub">Video e audio Media3 in RAM, galleria foto con swipe/zoom in RAM, PDF via memfd kernel in RAM e DOCX/XLSX/TXT parsati in RAM.</string>
+    <string name="settings_ver_net_title">Permesso Internet assente</string>
+    <string name="settings_ver_net_sub">Rimozione esplicita di INTERNET e ACCESS_NETWORK_STATE dal Manifest finale.</string>
+    <string name="settings_ver_cloud_title">Backup cloud Android disattivato</string>
+    <string name="settings_ver_cloud_sub">allowBackup=false + esclusione esplicita di tutti i dati locali.</string>
+    <string name="settings_ver_screen_title">Protezione schermata, audio &amp; Google OS</string>
+    <string name="settings_ver_screen_sub">FLAG_SECURE e Autofill/ContentCapture/AccessibilityDataSensitive bloccati su Activity E ogni finestra Dialog/Sheet, allowAudioPlaybackCapture=false, tastiera incognito ed EmojiCompat rimosso.</string>
+    <string name="settings_ver_crypto_title">Crittografia &amp; Keystore hardware</string>
+    <string name="settings_ver_crypto_sub">PBKDF2 600.000 iterazioni per nuove chiavi, AES-256-GCM autenticato, Keystore hardware (nessun fallback debole) e offuscamento R8 in release.</string>
+    <string name="settings_footer">Encrypted Files v%1$s • Offline Local Vault</string>
+
+    <!-- Change Password Dialog -->
+    <string name="pwd_current_label">Password attuale</string>
+    <string name="pwd_new_label">Nuova password (min. %1$d caratteri)</string>
+    <string name="pwd_confirm_label">Conferma nuova password</string>
+    <string name="pwd_note">Nota: cambia la chiave di sblocco senza ricifrare i file (la MVK resta invariata). I vecchi backup mantengono la vecchia password finché non li aggiorni, e la biometria andrà riattivata.</string>
+    <string name="pwd_err_current_empty">Inserisci la password attuale.</string>
+    <string name="pwd_err_new_len">La nuova password deve avere almeno %1$d caratteri.</string>
+    <string name="pwd_err_mismatch">Le nuove password non coincidono.</string>
+    <string name="pwd_err_wrong">Password attuale errata.</string>
+    <string name="pwd_err_generic">Errore cambio password.</string>
+    <string name="pwd_updated_msg">Master Password aggiornata (600.000 iterazioni). Biometria revocata: riattivala dalle Impostazioni.</string>
+
+    <!-- Transfers & Notifications -->
+    <string name="transfer_import">Cifratura in corso</string>
+    <string name="transfer_backup">Backup cifrato</string>
+    <string name="transfer_restore">Ripristino caveau</string>
+    <string name="transfer_export">Esportazione in chiaro</string>
+    <string name="transfer_notif_channel">Trasferimenti caveau</string>
+    <string name="transfer_notif_desc">Avanzamento locale cifrato in background senza nomi file</string>
+    <string name="transfer_notif_generic_title">Trasferimento cifrato</string>
+    <string name="transfer_notif_working">Operazione locale in corso…</string>
+    <string name="transfer_notif_processing">Elaborazione locale in corso…</string>
+    <string name="transfer_notif_files_bytes">%1$d/%2$d file • %3$s / %4$s (%5$d%%)</string>
+    <string name="transfer_notif_bytes">%1$s / %2$s (%3$d%%)</string>
+    <string name="transfer_notif_files">%1$d / %2$d file (%3$d%%)</string>
+    <string name="transfer_wait_active">Attendi la fine del trasferimento in corso.</string>
+    <string name="transfer_cancelling">Annullamento in corso…</string>
+    <string name="transfer_preparing">Preparazione…</string>
+    <string name="transfer_scanning">Scansione cartelle e sottocartelle…</string>
+    <string name="transfer_analyzing_backup">Analisi differenze incrementali…</string>
+    <string name="transfer_preparing_restore">Preparazione ripristino…</string>
+    <string name="transfer_preparing_export">Preparazione esportazione \"%1$s\"…</string>
+    <string name="transfer_folders_extra">%1$d cartelle</string>
+
+    <!-- Status Messages -->
+    <string name="msg_vault_created">Caveau locale creato.</string>
+    <string name="msg_vault_create_error">Errore nella creazione del caveau.</string>
+    <string name="msg_shared_queued">Sblocca il caveau per importare %1$d file condivisi.</string>
+    <string name="msg_folder_created">Cartella creata.</string>
+    <string name="msg_folder_create_error">Errore creazione cartella.</string>
+    <string name="msg_folder_rename_error">Errore rinomina cartella.</string>
+    <string name="msg_folder_deleted">Cartella eliminata.</string>
+    <string name="msg_folder_delete_error">Errore eliminazione cartella.</string>
+    <string name="msg_file_moved_one">1 file spostato.</string>
+    <string name="msg_file_moved_many">%1$d file spostati.</string>
+    <string name="msg_file_move_error">Errore spostamento file.</string>
+    <string name="msg_file_deleted">File eliminato dal caveau.</string>
+    <string name="msg_file_deleted_one">1 file eliminato.</string>
+    <string name="msg_file_deleted_many">%1$d file eliminati.</string>
+    <string name="msg_file_delete_error">Errore eliminazione file.</string>
+    <string name="msg_bulk_delete_error">Errore eliminazione multipla.</string>
+    <string name="msg_file_rename_error">Errore rinomina file.</string>
+    <string name="msg_import_one_ok">1 file cifrato. Gli originali esterni restano intatti (eliminali manualmente se vuoi rimuoverli).</string>
+    <string name="msg_import_many_ok">%1$d file cifrati. Gli originali esterni restano intatti.</string>
+    <string name="msg_import_partial">%1$d importati, %2$d errori (%3$s).</string>
+    <string name="msg_import_failed">Importazione fallita: %1$s</string>
+    <string name="msg_import_folder_ok">Importate %1$d cartelle e %2$d file cifrati. Gli originali esterni restano intatti.</string>
+    <string name="msg_import_folder_partial">Importate %1$d cartelle e %2$d file (%3$d errori).</string>
+    <string name="msg_import_folder_failed">Importazione cartella fallita: %1$s</string>
+    <string name="msg_backup_cancelled">Backup interrotto (%1$d file copiati). Riprova sulla stessa cartella per riprendere.</string>
+    <string name="msg_backup_up_to_date">Backup già aggiornato (%1$d file verificati).</string>
+    <string name="msg_backup_done">Backup completato: %1$d nuovi (%2$s), %3$d invariati.</string>
+    <string name="msg_backup_error">Errore backup cifrato: %1$s</string>
+    <string name="msg_export_done">Esportato \"%1$s\" (%2$s).</string>
+    <string name="msg_export_cancelled">Esportazione annullata.</string>
+    <string name="msg_export_error">Errore esportazione: %1$s</string>
+    <string name="msg_export_folder_cancelled">Esportazione annullata (%1$d file esportati).</string>
+    <string name="msg_export_folder_ok">Esportate %1$d cartelle e %2$d file in chiaro.</string>
+    <string name="msg_export_folder_partial">Esportati %1$d file (%2$d errori).</string>
+    <string name="msg_export_folder_error">Errore esportazione cartella: %1$s</string>
+    <string name="msg_doc_unsupported">Formato non supportato per l\'anteprima interna (supportati: PDF, DOCX, XLSX, TXT). Usa ⋮ per esportarlo.</string>
+    <string name="msg_doc_too_large">Documento troppo grande per l\'apertura in RAM (%1$s). Limite: 32 MB. Usa ⋮ per esportarlo.</string>
+    <string name="msg_doc_open_error">Impossibile aprire il documento: %1$s</string>
+    <string name="msg_image_too_large">Immagine troppo grande per la decifratura in RAM (%1$s). Limite: 64 MB.</string>
+    <string name="msg_image_open_error">Impossibile aprire la foto: %1$s</string>
+
+    <!-- Media Players & Viewers -->
+    <string name="player_seek_back">-10s</string>
+    <string name="player_seek_fwd">+10s</string>
+    <string name="player_seek_back_desc">Indietro 10 secondi</string>
+    <string name="player_seek_fwd_desc">Avanti 10 secondi</string>
+    <string name="player_fit">Adatta</string>
+    <string name="player_fill">Riempi schermo</string>
+    <string name="player_close_video">Chiudi video</string>
+    <string name="player_close_audio">Chiudi player</string>
+    <string name="player_close_image">Chiudi immagine</string>
+    <string name="player_close_pdf">Chiudi PDF</string>
+    <string name="player_close_doc">Chiudi documento</string>
+    <string name="player_swipe_hint">Scorri per cambiare</string>
+    <string name="player_prev_video">← Video precedente</string>
+    <string name="player_next_video">Video successivo →</string>
+    <string name="player_prev_photo">← Foto precedente</string>
+    <string name="player_next_photo">Foto successiva →</string>
+    <string name="player_image_desc">Immagine cifrata</string>
+    <string name="player_image_decode_error">Impossibile decodificare l\'immagine in memoria.</string>
+    <string name="player_audio_badge">Audio in RAM • Zero cache</string>
+    <string name="player_pdf_page_counter">Pagina %1$d / %2$d • Solo RAM</string>
+    <string name="player_pdf_opening">Apertura PDF cifrato in RAM…</string>
+    <string name="player_pdf_error">Impossibile aprire il PDF in RAM: %1$s</string>
+    <string name="player_pdf_page_desc">Pagina %1$d</string>
+
+    <!-- Document Viewers -->
+    <string name="doc_sub_text">%1$s • %2$d righe • Solo RAM</string>
+    <string name="doc_sub_word">DOCX • %1$d blocchi • Solo RAM</string>
+    <string name="doc_sub_sheet_one">XLSX • 1 foglio • Solo RAM</string>
+    <string name="doc_sub_sheet_many">XLSX • %1$d fogli • Solo RAM</string>
+    <string name="doc_search_cd">Cerca nel documento</string>
+    <string name="doc_search_hint">Cerca nel documento…</string>
+    <string name="doc_truncated_text">Anteprima limitata ai primi 4 MB per proteggere la memoria RAM.</string>
+    <string name="doc_truncated_word">Documento lungo: visualizzati i primi 5.000 blocchi in RAM.</string>
+    <string name="doc_truncated_sheet">Foglio esteso: visualizzate le prime 5.000 righe in RAM.</string>
+    <string name="doc_matches_lines">%1$d righe corrispondenti</string>
+    <string name="doc_matches_blocks">%1$d blocchi corrispondenti</string>
+    <string name="doc_matches_rows">%1$d / %2$d righe corrispondenti</string>
+    <string name="doc_empty_text">File di testo vuoto.</string>
+    <string name="doc_empty_word">Nessun contenuto testuale rilevato.</string>
+    <string name="doc_empty_sheet">Foglio vuoto.</string>
+    <string name="doc_no_results">Nessun risultato trovato.</string>
+    <string name="doc_sheet_meta">%1$d righe • %2$d colonne</string>
+</resources>

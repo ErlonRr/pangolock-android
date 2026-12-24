@@ -1,4 +1,326 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Encrypted Files</string>
+
+    <!-- Common -->
+    <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
+    <string name="common_save">Save</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_continue">Continue</string>
+    <string name="common_back">Back</string>
+    <string name="common_search">Search</string>
+    <string name="common_settings">Settings</string>
+    <string name="common_name">Name</string>
+    <string name="common_open">Open</string>
+    <string name="common_select">Select</string>
+    <string name="common_rename">Rename</string>
+    <string name="common_move_to">Move to…</string>
+    <string name="common_export_plaintext">Export (decrypted)</string>
+    <string name="common_export_folder_plaintext">Export folder (decrypted)</string>
+    <string name="common_previous">Previous</string>
+    <string name="common_next">Next</string>
+    <string name="common_play">Play</string>
+    <string name="common_pause">Pause</string>
+    <string name="common_stop">Stop playback</string>
+    <string name="common_add">Add</string>
+    <string name="common_ram_only">RAM only</string>
+    <string name="common_not_now">Not now</string>
+    <string name="common_enable_now">Enable now</string>
+    <string name="common_ok">OK</string>
+    <string name="common_unknown_error">unknown error</string>
+    <string name="common_invalid_format">invalid format</string>
+    <string name="common_show_password">Show password</string>
+    <string name="common_hide_password">Hide password</string>
+
+    <!-- Filters & Sort -->
+    <string name="filter_all">All</string>
+    <string name="filter_video">Video</string>
+    <string name="filter_audio">Audio</string>
+    <string name="filter_image">Photos</string>
+    <string name="filter_file">Files</string>
+    <string name="sort_label">Sort</string>
+    <string name="sort_date_desc">Newest</string>
+    <string name="sort_name_asc">Name A–Z</string>
+    <string name="sort_size_desc">Size</string>
+    <string name="sort_type">Type</string>
+    <string name="view_list">List view</string>
+    <string name="view_grid">Grid view</string>
+
+    <!-- Setup Screen -->
+    <string name="setup_subtitle">Create your Master Password to initialize the local encrypted vault.</string>
+    <string name="setup_pill_zero_net">Zero network</string>
+    <string name="setup_pill_aes">AES-256-GCM</string>
+    <string name="setup_pill_ram">RAM only</string>
+    <string name="setup_pwd_label">Master Password (min. %1$d chars)</string>
+    <string name="setup_pwd_confirm">Confirm Master Password</string>
+    <string name="setup_strength_weak">Weak</string>
+    <string name="setup_strength_medium">Medium</string>
+    <string name="setup_strength_strong">Strong</string>
+    <string name="setup_err_min_len">Enter at least %1$d characters.</string>
+    <string name="setup_err_mismatch">Passwords do not match.</string>
+    <string name="setup_creating">Creating keys…</string>
+    <string name="setup_create_btn">Create local vault</string>
+    <string name="setup_restore_btn">Restore from encrypted backup</string>
+    <string name="setup_footer">Remember your password: it is never stored anywhere and there is no remote recovery. After setup you can also enable biometric unlock.</string>
+
+    <!-- Restore Dialog -->
+    <string name="restore_title">Restore encrypted backup</string>
+    <string name="restore_found_files">Found %1$d encrypted files (%2$s).</string>
+    <string name="restore_available_space">Available device storage: %1$s</string>
+    <string name="restore_low_space">Free up space on the device before restoring.</string>
+    <string name="restore_pwd_label">Backup Master Password</string>
+    <string name="restore_btn">Restore</string>
+    <string name="restore_err_empty_pwd">Enter the backup Master Password.</string>
+    <string name="restore_err_wrong_pwd">Wrong Master Password or invalid header.</string>
+    <string name="restore_err_invalid_dir">Invalid backup folder.</string>
+    <string name="restore_cancelled">Restore cancelled. You can resume by selecting the backup folder again.</string>
+    <string name="restore_error">Restore error: %1$s</string>
+
+    <!-- Unlock Screen -->
+    <string name="unlock_subtitle_bio">Use your fingerprint or Master Password.</string>
+    <string name="unlock_subtitle_pwd">Enter your Master Password to unlock the vault.</string>
+    <string name="unlock_bio_btn">Unlock with fingerprint / face</string>
+    <string name="unlock_or_pwd">or password</string>
+    <string name="unlock_pwd_label">Master Password</string>
+    <string name="unlock_with_pwd_btn">Unlock with password</string>
+    <string name="unlock_btn">Unlock</string>
+    <string name="unlock_busy">Unlocking…</string>
+    <string name="unlock_err_empty">Enter your Master Password.</string>
+    <string name="unlock_err_wrong">Wrong password.</string>
+    <string name="unlock_err_wrong_cooldown">Wrong password (%1$d attempts). Wait %2$d seconds.</string>
+    <string name="unlock_err_locked">Too many failed attempts. Try again in %1$d seconds.</string>
+    <string name="unlock_err_bio_invalid">Biometric key is invalid (biometrics changed?). Use your Master Password.</string>
+    <string name="unlock_err_bio_failed">Biometric unlock failed. Use your Master Password.</string>
+    <string name="unlock_err_cred_unavailable">Credential key unavailable. Use your Master Password.</string>
+    <string name="unlock_err_index">Error opening encrypted index: %1$s</string>
+
+    <!-- Biometric Prompts & Onboarding -->
+    <string name="bio_prompt_unlock_title">Unlock Encrypted Files</string>
+    <string name="bio_prompt_unlock_subtitle">Use biometrics to open the local vault</string>
+    <string name="bio_prompt_use_password">Use password</string>
+    <string name="bio_prompt_enroll_title">Enable secure unlock</string>
+    <string name="bio_prompt_enroll_subtitle">Confirm to protect the vault key in hardware Keystore</string>
+    <string name="bio_desc_strong">Class 3 Strong biometrics (AndroidKeyStore hardware)</string>
+    <string name="bio_desc_devcred">Strong biometrics / device PIN (authenticated Keystore)</string>
+    <string name="bio_unavailable_reason">Requires hardware Class 3 biometrics or Android 11+ device lock to protect keys in Keystore.</string>
+    <string name="bio_not_enrolled">Set up a fingerprint or strong face unlock in Android Settings first.</string>
+    <string name="bio_enroll_error_strong">AndroidKeyStore could not create a Class 3 key on this device. Use your Master Password.</string>
+    <string name="bio_enroll_error">Biometric error (%1$d): %2$s</string>
+    <string name="bio_enroll_failed">Unable to start biometrics: %1$s</string>
+    <string name="bio_prompt_error">Biometric prompt error: %1$s</string>
+    <string name="bio_activated_strong">Strong biometric unlock enabled.</string>
+    <string name="bio_activated_devcred">Hardware device unlock enabled (AndroidKeyStore).</string>
+    <string name="bio_activation_error">Biometric activation error: %1$s</string>
+    <string name="bio_disabled">Biometric unlock disabled.</string>
+    <string name="bio_open_settings_hint">Open Settings &gt; Security to configure biometrics.</string>
+    <string name="onboarding_bio_title">Enable biometric unlock?</string>
+    <string name="onboarding_bio_body">Open your vault faster using hardware-backed fingerprint or face unlock.\n\nEncrypted previews for photos, videos, and documents (PDF, DOCX, XLSX, TXT) are enabled by default and can be managed anytime in Settings.</string>
+
+    <!-- Home Screen -->
+    <string name="home_vault_subtitle">AES-256-GCM • Local only</string>
+    <string name="home_lock_vault">Lock vault</string>
+    <string name="home_search_hint">Search folders or files…</string>
+    <string name="home_selected_count">%1$d selected</string>
+    <string name="home_select_all">Select all</string>
+    <string name="home_quick_folder">Folder</string>
+    <string name="home_quick_file">File</string>
+    <string name="home_quick_new">New</string>
+    <string name="home_home_root">Home (root)</string>
+    <string name="home_items_count">%1$d items</string>
+    <string name="home_section_folders">FOLDERS</string>
+    <string name="home_section_files">FILES</string>
+    <string name="home_empty_title">This folder is empty</string>
+    <string name="home_empty_subtitle">Import a whole folder (with subfolders) or single files to encrypt them in your vault.</string>
+    <string name="home_empty_filtered">No items match the selected filter or search.</string>
+    <string name="home_empty_import_folder">Import folder</string>
+    <string name="home_empty_import_files">Import files</string>
+    <string name="home_empty_new_folder">New empty folder</string>
+    <string name="home_add_sheet_title">Add to vault</string>
+    <string name="home_new_folder">New folder</string>
+    <string name="home_new_folder_sub">Create a folder (also inside other folders)</string>
+    <string name="home_import_folder">Import whole folder (bulk)</string>
+    <string name="home_import_folder_sub">Import a folder with all subfolders and files (video, audio, photos, docs)</string>
+    <string name="home_import_files">Import files</string>
+    <string name="home_import_files_sub">Videos, audio, photos, PDFs or documents via Storage Access Framework</string>
+    <string name="home_rename_folder">Rename folder</string>
+    <string name="home_delete_folder">Delete folder</string>
+    <string name="home_delete_folder_msg">Delete \"%1$s\" and all its contents permanently?</string>
+    <string name="home_rename_file">Rename file</string>
+    <string name="home_delete_file">Delete file</string>
+    <string name="home_delete_file_msg">Delete \"%1$s\" permanently from the vault?</string>
+    <string name="home_delete_selected_title">Delete %1$d files</string>
+    <string name="home_delete_selected_msg">Delete the %1$d selected files permanently from the vault?</string>
+    <string name="home_export_folder_title">Export folder decrypted</string>
+    <string name="home_export_folder_msg">\"%1$s\" will be saved unencrypted to the external folder you choose. Other apps will be able to read it. Continue?</string>
+    <string name="home_export_file_title">Export file decrypted</string>
+    <string name="home_export_file_msg">\"%1$s\" will be saved unencrypted to the external location you choose. Other apps will be able to read it. Continue?</string>
+    <string name="home_file_actions">File actions</string>
+    <string name="home_folder_actions">Folder actions</string>
+    <string name="home_move_title_one">Move 1 file</string>
+    <string name="home_move_title_many">Move %1$d files</string>
+    <string name="home_playing">Playing</string>
+    <string name="home_btn_create">Create</string>
+    <string name="home_btn_move">Move</string>
+    <string name="home_picker_file_error">Unable to open file picker.</string>
+    <string name="home_picker_folder_error">Unable to open folder picker.</string>
+    <string name="home_picker_backup_error">Unable to open backup folder picker.</string>
+    <string name="home_picker_export_error">Unable to open save picker.</string>
+    <string name="home_picker_export_folder_error">Unable to open export folder picker.</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_section_security">ACCESS &amp; SECURITY</string>
+    <string name="settings_bio_title">Biometric unlock</string>
+    <string name="settings_status_on">On</string>
+    <string name="settings_status_off">Off</string>
+    <string name="settings_bio_not_enrolled">No fingerprint or face enrolled on Android</string>
+    <string name="settings_bio_auto_title">Prompt on open</string>
+    <string name="settings_bio_auto_sub">Immediately show biometric prompt on the unlock screen</string>
+    <string name="settings_bio_open_android">Open Android biometric settings</string>
+    <string name="settings_autolock_title">Background auto-lock</string>
+    <string name="settings_autolock_sub">How long the vault stays unlocked after leaving the app</string>
+    <string name="settings_autolock_immediate">Immediate</string>
+    <string name="settings_autolock_30s">30 sec</string>
+    <string name="settings_autolock_2m">2 min</string>
+    <string name="settings_change_pwd_title">Change Master Password</string>
+    <string name="settings_change_pwd_sub">Updates only the unlock key (instant even with 50 GB)</string>
+    <string name="settings_section_gallery">GALLERY &amp; PERFORMANCE</string>
+    <string name="settings_thumbs_title">Encrypted previews (media &amp; docs)</string>
+    <string name="settings_thumbs_sub">256×256 encrypted WebP thumbnails for photos, videos, PDF, DOCX, XLSX and TXT (max 16 MB RAM cache, cleared on lock)</string>
+    <string name="settings_section_backup">BACKUP &amp; STORAGE</string>
+    <string name="settings_storage_meta">%1$d folders • %2$d files in filesDir/vault/</string>
+    <string name="settings_backup_desc">Incremental encrypted backup: copies only new or changed files (already AES-256-GCM encrypted) to a local folder or USB-C drive.</string>
+    <string name="settings_backup_btn">Start / Update encrypted backup</string>
+    <string name="settings_section_privacy">VERIFIED PRIVACY &amp; INTERNAL VIEWERS</string>
+    <string name="settings_ver_players_title">100% internal viewers (zero external apps)</string>
+    <string name="settings_ver_players_sub">Media3 video/audio in RAM, gesture image gallery in RAM, PDF via kernel memfd in RAM, and DOCX/XLSX/TXT parsed purely in RAM.</string>
+    <string name="settings_ver_net_title">Zero Internet permission</string>
+    <string name="settings_ver_net_sub">INTERNET and ACCESS_NETWORK_STATE are explicitly removed from the final Manifest.</string>
+    <string name="settings_ver_cloud_title">Android cloud backup disabled</string>
+    <string name="settings_ver_cloud_sub">allowBackup=false with explicit exclusion rules for all local vault data.</string>
+    <string name="settings_ver_screen_title">Screen, audio &amp; Google OS protection</string>
+    <string name="settings_ver_screen_sub">FLAG_SECURE and Autofill/ContentCapture/AccessibilityDataSensitive hardened on Activity AND every Dialog/Sheet window, allowAudioPlaybackCapture=false, incognito keyboard, and EmojiCompat removed.</string>
+    <string name="settings_ver_crypto_title">Cryptography &amp; hardware Keystore</string>
+    <string name="settings_ver_crypto_sub">PBKDF2 600,000 iterations for new keys, authenticated AES-256-GCM, hardware-gated Keystore (no weak fallback), and R8 release minification.</string>
+    <string name="settings_footer">Encrypted Files v%1$s • Offline Local Vault</string>
+
+    <!-- Change Password Dialog -->
+    <string name="pwd_current_label">Current password</string>
+    <string name="pwd_new_label">New password (min. %1$d chars)</string>
+    <string name="pwd_confirm_label">Confirm new password</string>
+    <string name="pwd_note">Updates the unlock key without re-encrypting files (MVK stays unchanged). Older backups keep the old password until updated, and biometrics must be re-enabled.</string>
+    <string name="pwd_err_current_empty">Enter the current password.</string>
+    <string name="pwd_err_new_len">New password must be at least %1$d characters.</string>
+    <string name="pwd_err_mismatch">New passwords do not match.</string>
+    <string name="pwd_err_wrong">Current password is incorrect.</string>
+    <string name="pwd_err_generic">Error changing password.</string>
+    <string name="pwd_updated_msg">Master Password updated (600,000 iterations). Biometrics revoked: re-enable them in Settings.</string>
+
+    <!-- Transfers & Notifications -->
+    <string name="transfer_import">Encrypting files</string>
+    <string name="transfer_backup">Encrypted backup</string>
+    <string name="transfer_restore">Restoring vault</string>
+    <string name="transfer_export">Decrypted export</string>
+    <string name="transfer_notif_channel">Vault transfers</string>
+    <string name="transfer_notif_desc">Local encrypted background progress without file names</string>
+    <string name="transfer_notif_generic_title">Encrypted transfer</string>
+    <string name="transfer_notif_working">Local operation in progress…</string>
+    <string name="transfer_notif_processing">Processing locally…</string>
+    <string name="transfer_notif_files_bytes">%1$d/%2$d files • %3$s / %4$s (%5$d%%)</string>
+    <string name="transfer_notif_bytes">%1$s / %2$s (%3$d%%)</string>
+    <string name="transfer_notif_files">%1$d / %2$d files (%3$d%%)</string>
+    <string name="transfer_wait_active">Wait for the current transfer to finish.</string>
+    <string name="transfer_cancelling">Cancelling…</string>
+    <string name="transfer_preparing">Preparing…</string>
+    <string name="transfer_scanning">Scanning folders and subfolders…</string>
+    <string name="transfer_analyzing_backup">Analyzing incremental changes…</string>
+    <string name="transfer_preparing_restore">Preparing restore…</string>
+    <string name="transfer_preparing_export">Preparing export for \"%1$s\"…</string>
+    <string name="transfer_folders_extra">%1$d folders</string>
+
+    <!-- Status Messages -->
+    <string name="msg_vault_created">Local vault created.</string>
+    <string name="msg_vault_create_error">Error creating vault.</string>
+    <string name="msg_shared_queued">Unlock the vault to import %1$d shared files.</string>
+    <string name="msg_folder_created">Folder created.</string>
+    <string name="msg_folder_create_error">Error creating folder.</string>
+    <string name="msg_folder_rename_error">Error renaming folder.</string>
+    <string name="msg_folder_deleted">Folder deleted.</string>
+    <string name="msg_folder_delete_error">Error deleting folder.</string>
+    <string name="msg_file_moved_one">1 file moved.</string>
+    <string name="msg_file_moved_many">%1$d files moved.</string>
+    <string name="msg_file_move_error">Error moving files.</string>
+    <string name="msg_file_deleted">File deleted from vault.</string>
+    <string name="msg_file_deleted_one">1 file deleted.</string>
+    <string name="msg_file_deleted_many">%1$d files deleted.</string>
+    <string name="msg_file_delete_error">Error deleting file.</string>
+    <string name="msg_bulk_delete_error">Error deleting selected files.</string>
+    <string name="msg_file_rename_error">Error renaming file.</string>
+    <string name="msg_import_one_ok">1 file encrypted. External originals remain untouched (delete them manually if desired).</string>
+    <string name="msg_import_many_ok">%1$d files encrypted. External originals remain untouched.</string>
+    <string name="msg_import_partial">%1$d imported, %2$d errors (%3$s).</string>
+    <string name="msg_import_failed">Import failed: %1$s</string>
+    <string name="msg_import_folder_ok">Imported %1$d folders and %2$d encrypted files. External originals remain untouched.</string>
+    <string name="msg_import_folder_partial">Imported %1$d folders and %2$d files (%3$d errors).</string>
+    <string name="msg_import_folder_failed">Folder import failed: %1$s</string>
+    <string name="msg_backup_cancelled">Backup paused (%1$d files copied). Retry on the same folder to resume.</string>
+    <string name="msg_backup_up_to_date">Backup is already up to date (%1$d files verified).</string>
+    <string name="msg_backup_done">Backup complete: %1$d new (%2$s), %3$d unchanged.</string>
+    <string name="msg_backup_error">Encrypted backup error: %1$s</string>
+    <string name="msg_export_done">Exported \"%1$s\" (%2$s).</string>
+    <string name="msg_export_cancelled">Export cancelled.</string>
+    <string name="msg_export_error">Export error: %1$s</string>
+    <string name="msg_export_folder_cancelled">Export cancelled (%1$d files exported).</string>
+    <string name="msg_export_folder_ok">Exported %1$d folders and %2$d decrypted files.</string>
+    <string name="msg_export_folder_partial">Exported %1$d files (%2$d errors).</string>
+    <string name="msg_export_folder_error">Folder export error: %1$s</string>
+    <string name="msg_doc_unsupported">Format not supported for internal preview (supported: PDF, DOCX, XLSX, TXT). Use ⋮ to export it.</string>
+    <string name="msg_doc_too_large">Document too large to open in RAM (%1$s). Limit: 32 MB. Use ⋮ to export it.</string>
+    <string name="msg_doc_open_error">Unable to open document: %1$s</string>
+    <string name="msg_image_too_large">Image too large to decrypt in RAM (%1$s). Limit: 64 MB.</string>
+    <string name="msg_image_open_error">Unable to open photo: %1$s</string>
+
+    <!-- Media Players & Viewers -->
+    <string name="player_seek_back">-10s</string>
+    <string name="player_seek_fwd">+10s</string>
+    <string name="player_seek_back_desc">Rewind 10 seconds</string>
+    <string name="player_seek_fwd_desc">Forward 10 seconds</string>
+    <string name="player_fit">Fit</string>
+    <string name="player_fill">Fill screen</string>
+    <string name="player_close_video">Close video</string>
+    <string name="player_close_audio">Close player</string>
+    <string name="player_close_image">Close image</string>
+    <string name="player_close_pdf">Close PDF</string>
+    <string name="player_close_doc">Close document</string>
+    <string name="player_swipe_hint">Swipe to switch</string>
+    <string name="player_prev_video">← Previous video</string>
+    <string name="player_next_video">Next video →</string>
+    <string name="player_prev_photo">← Previous photo</string>
+    <string name="player_next_photo">Next photo →</string>
+    <string name="player_image_desc">Encrypted image</string>
+    <string name="player_image_decode_error">Unable to decode image in memory.</string>
+    <string name="player_audio_badge">RAM audio • Zero cache</string>
+    <string name="player_pdf_page_counter">Page %1$d / %2$d • RAM only</string>
+    <string name="player_pdf_opening">Opening encrypted PDF in RAM…</string>
+    <string name="player_pdf_error">Unable to open PDF in RAM: %1$s</string>
+    <string name="player_pdf_page_desc">Page %1$d</string>
+
+    <!-- Document Viewers -->
+    <string name="doc_sub_text">%1$s • %2$d lines • RAM only</string>
+    <string name="doc_sub_word">DOCX • %1$d blocks • RAM only</string>
+    <string name="doc_sub_sheet_one">XLSX • 1 sheet • RAM only</string>
+    <string name="doc_sub_sheet_many">XLSX • %1$d sheets • RAM only</string>
+    <string name="doc_search_cd">Search in document</string>
+    <string name="doc_search_hint">Search in document…</string>
+    <string name="doc_truncated_text">Preview limited to the first 4 MB to protect RAM.</string>
+    <string name="doc_truncated_word">Long document: showing the first 5,000 blocks in RAM.</string>
+    <string name="doc_truncated_sheet">Large sheet: showing the first 5,000 rows in RAM.</string>
+    <string name="doc_matches_lines">%1$d matching lines</string>
+    <string name="doc_matches_blocks">%1$d matching blocks</string>
+    <string name="doc_matches_rows">%1$d / %2$d matching rows</string>
+    <string name="doc_empty_text">Empty text file.</string>
+    <string name="doc_empty_word">No text content detected.</string>
+    <string name="doc_empty_sheet">Empty sheet.</string>
+    <string name="doc_no_results">No results found.</string>
+    <string name="doc_sheet_meta">%1$d rows • %2$d columns</string>
 </resources>

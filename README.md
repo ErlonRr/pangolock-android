@@ -193,7 +193,7 @@ Then build the signed, R8-minified release APK (~3 MB):
 app/src/
 ├── main/
 │   ├── AndroidManifest.xml          # Strips INTERNET/ACCESS_NETWORK_STATE, disables backup
-│   ├── java/com/localvault/filescrypted/
+│   ├── java/com/localvault/encryptedfiles/
 │   │   ├── MainActivity.kt          # FLAG_SECURE, SAF pickers, BiometricPrompt, lifecycle lock
 │   │   ├── crypto/
 │   │   │   ├── ChunkedVaultCrypto.kt    # Pure JVM FCV1 streaming AEAD + O(1) random-access reader
@@ -221,7 +221,7 @@ app/src/
 │   │       ├── MediaPlayers.kt          # Video dialog, audio mini-player/sheet, zoomable image viewer
 │   │       └── FormatUtils.kt           # File size & duration formatting
 │   └── res/                             # Adaptive & monochrome icons, backup exclusion rules, themes
-└── test/java/com/localvault/filescrypted/
+└── test/java/com/localvault/encryptedfiles/
     ├── crypto/ChunkedVaultCryptoTest.kt
     ├── crypto/VaultHeaderCryptoTest.kt
     ├── data/BackupSyncPlannerTest.kt

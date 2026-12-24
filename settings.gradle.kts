@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "FilesCrypted"
+rootProject.name = "EncryptedFiles"
 include(":app")

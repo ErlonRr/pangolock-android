@@ -20,15 +20,15 @@ val hasReleaseSigning = keystorePropsFile.isFile &&
     }
 
 android {
-    namespace = "com.localvault.filescrypted"
+    namespace = "com.localvault.encryptedfiles"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.localvault.filescrypted"
+        applicationId = "com.localvault.encryptedfiles"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 6
+        versionName = "1.3.0"
     }
 
     if (hasReleaseSigning) {
