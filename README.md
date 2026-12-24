@@ -2,7 +2,7 @@
 
 **A zero-network, offline-first encrypted local vault for Android with integrated RAM-only audio, video, and image playback.**
 
-![Version](https://img.shields.io/badge/version-1.1.0-2DD4BF)
+![Version](https://img.shields.io/badge/version-1.2.0-2DD4BF)
 ![Android](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4)
@@ -38,9 +38,15 @@ It is built specifically for users who do **not** want to trust third-party gall
   - Global live search and quick filter chips (`All`, `Video`, `Audio`, `Photos`, `Files`) with counts.
 
 - **100% Internal Streaming Media Players (RAM-Only)**
-  - **Video Player**: Fullscreen AndroidX Media3 (`ExoPlayer`) backed by a custom `EncryptedVaultDataSource` (`vault://<blob>`). Supports O(1) random-access seek on multi-GB files with zero plaintext written to disk.
+  - **Video Player**: Fullscreen AndroidX Media3 (`ExoPlayer`) backed by a custom `EncryptedVaultDataSource` (`vault://<blob>`). Supports O(1) random-access seek on multi-GB files, live `1×–4×` pinch-to-zoom & pan, Fit/Fill toggle, and dynamic system-bar insets (`navigationBarsPadding` / `statusBarsPadding`) with zero plaintext written to disk.
   - **Audio Player**: Integrated Media3 playback with a docked mini-player bar and an expandable player sheet (seek slider, `-10s` / `+10s`, play/pause, stop).
-  - **Image Viewer**: Decoded directly in RAM via `BitmapFactory.decodeByteArray` with pinch-to-zoom, pan, and double-tap zoom (`1× ↔ 2.5×`). Byte buffers are zeroed (`Arrays.fill`) when closed or locked.
+  - **Swipeable Image Viewer**: Decoded directly in RAM via `BitmapFactory.decodeByteArray` with horizontal swipe navigation, pinch-to-zoom, pan, and double-tap zoom (`1× ↔ 2.5×`). Byte buffers are zeroed (`Arrays.fill`) and bitmaps recycled on close or lock.
+  - **PDF Viewer**: Native Android `PdfRenderer` fed via `StorageManager.openProxyFileDescriptor` directly from `ChunkedVaultCrypto.RandomAccessReader` — zero temporary plaintext files on disk and zero third-party PDF libraries.
+
+- **Lightweight Encrypted Thumbnails & File Management**
+  - Optional `256×256` WebP encrypted thumbnails (`vault/thumbs/<id>.fct`, ~15–25 KB each) cached in a bounded 16 MiB RAM LRU cache cleared on lock.
+  - Multi-select (long-press), bulk delete, move between nested folders, sorting (`Newest`, `Name A–Z`, `Size`, `Type`), and 1-tap List / 2-column Grid toggle.
+  - **Share to Encrypted Files**: Accepts `ACTION_SEND` / `ACTION_SEND_MULTIPLE` intents and queues shared items until the vault is unlocked.
 
 - **Recursive Bulk Folder Import**
   - Import entire nested directory trees via Storage Access Framework (`OpenDocumentTree` + `DocumentsContract`) while preserving subfolder structure and skipping `.nomedia` files.
@@ -152,6 +158,31 @@ Neither `INTERNET` nor `ACCESS_NETWORK_STATE` is present.
 
 # Install debug build over USB
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+### Signed Release APK (Recommended for Daily Use)
+
+Generate a private release keystore once (keep it safe and **never** commit it):
+
+```bash
+keytool -genkeypair -v -keystore release.jks -alias encryptedfiles \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Create a gitignored `keystore.properties` in the project root:
+
+```properties
+storeFile=release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=encryptedfiles
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Then build the signed, R8-minified release APK (~3 MB):
+
+```bash
+./gradlew assembleRelease
+# Output: app/build/outputs/apk/release/app-release.apk
 ```
 
 ---

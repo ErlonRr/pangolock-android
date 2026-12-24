@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.LockClock
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.Storage
@@ -84,6 +85,7 @@ fun SettingsScreen(
     isBiometricEnabled: Boolean,
     autoPromptBiometric: Boolean,
     autoLockDelaySeconds: Int,
+    showThumbnails: Boolean,
     biometricAvailability: BiometricAvailability,
     biometricStatusError: String?,
     isBusy: Boolean,
@@ -94,6 +96,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onToggleAutoPromptBiometric: (Boolean) -> Unit,
+    onToggleShowThumbnails: (Boolean) -> Unit,
     onSelectAutoLockDelay: (Int) -> Unit,
     onOpenBiometricSettings: () -> Unit,
     onChangeMasterPassword: (String, String) -> Unit,
@@ -342,6 +345,42 @@ fun SettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(6.dp))
+            SettingsSectionLabel("GALLERIA & PRESTAZIONI")
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SettingsIconBadge(Icons.Outlined.PhotoLibrary)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Anteprime cifrate (foto e video)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VaultColors.TextPrimary
+                    )
+                    Text(
+                        text = "Miniatura 256×256 WebP cifrata (cache RAM max 16 MB, azzerata al blocco)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VaultColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = showThumbnails,
+                    onCheckedChange = onToggleShowThumbnails,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = VaultColors.OnPrimary,
+                        checkedTrackColor = VaultColors.Primary
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
             SettingsSectionLabel("BACKUP & ARCHIVIAZIONE")
 
             Column(
@@ -405,7 +444,7 @@ fun SettingsScreen(
                 VerifiedRow(
                     icon = Icons.Outlined.PlayCircle,
                     title = "Player 100% interni (zero app esterne)",
-                    subtitle = "Video e audio riprodotti con AndroidX Media3 integrato via streaming RAM; immagini decodificate solo in RAM con zoom."
+                    subtitle = "Video e audio Media3 in RAM (con zoom video e inset Pixel), immagini in RAM con swipe/zoom e PDF viewer interno nativo in RAM."
                 )
                 VerifiedRow(
                     icon = Icons.Outlined.WifiOff,

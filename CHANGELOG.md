@@ -5,6 +5,23 @@ All notable changes to **Encrypted Files** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-24
+
+### Added
+- **Minimal video player with fade seek, swipe next/prev & pinch-to-zoom**: Replaced Media3's default XML controls with a sleek Compose overlay (`view_vault_player.xml` with `TextureView`): single frosted center Play/Pause button, soft left/right gradient `-10s` / `+10s` tap & double-tap fade seek zones, horizontal swipe to switch to the next/previous video (with live hint pill), smooth `1×–4×` pinch-to-zoom & pan, Fit/Fill toggle, and dynamic Pixel 10 Pro navigation-bar clearance.
+- **Lightweight encrypted thumbnails (with lazy generation for existing vaults)**: Added `ThumbnailStore` generating `256×256` WebP thumbnails (~15–25 KB) encrypted in `vault/thumbs/<id>.fct` and served through a bounded **16 MiB RAM LRU cache** (cleared on lock). Automatically generated both during import AND lazily in RAM for previously imported photos and videos (via an in-RAM `MediaDataSource` for video frames, bounded concurrency). Toggleable from Settings.
+- **RAM-only internal PDF viewer**: Added `PdfViewerDialog` backed by Android's native `PdfRenderer` and `StorageManager.openProxyFileDescriptor` streaming directly from `ChunkedVaultCrypto.RandomAccessReader` — zero third-party libraries and zero plaintext temporary files on disk.
+- **Essential file management UX**:
+  - **Multi-select mode** (long-press or menu) with contextual top bar to select all, move to another folder, or delete in bulk.
+  - **Move files** across nested folders or back to root via `MoveDestinationDialog`.
+  - **Sorting & view modes**: sort by `Newest`, `Name A–Z`, `Size`, or `Type`, plus a persisted 1-tap **List / 2-column Grid** toggle.
+  - **Gesture-first image gallery**: redesigned `ImageViewerDialog` with unified conflict-free horizontal swipe (live drag feedback & hint pill), smooth `1×–5×` pinch-to-zoom, double-tap zoom around the tap point, clamped panning, removed bottom navigation buttons, and added tap-to-toggle vertical inward-fading shadow-box `<` / `>` outer side controls with `"X / N"` counter.
+- **Share to Encrypted Files**: Registered `ACTION_SEND` and `ACTION_SEND_MULTIPLE` intent filters so files shared from other apps can be imported directly into the vault (automatically queued until unlocked).
+- **Optional signed release build support**: `app/build.gradle.kts` now reads an optional gitignored root `keystore.properties` file to produce personally signed, R8-minified release APKs cleanly.
+
+### Fixed
+- **Pixel 10 Pro virtual navigation bar overlap**: Applied dynamic `navigationBarsPadding()` and `statusBarsPadding()` insets to `VideoPlayerDialog`, `ImageViewerDialog`, `PdfViewerDialog`, `AudioPlayerSheet`, and `DockedAudioMiniPlayer` so controls never collide with system bars or gesture pills.
+
 ## [1.1.0] - 2026-12-24
 
 ### Security

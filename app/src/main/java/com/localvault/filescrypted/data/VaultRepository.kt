@@ -73,6 +73,7 @@ class VaultRepository(private val context: Context) {
     private val vaultDir = File(context.filesDir, "vault")
     private val indexFile = File(vaultDir, "index.enc")
     val blobsDir = File(vaultDir, "blobs")
+    val thumbnailStore = ThumbnailStore(context)
 
     init {
         vaultDir.mkdirs()
@@ -136,7 +137,8 @@ class VaultRepository(private val context: Context) {
 
         val removedItems = current.items.filter { it.folderId in toRemoveFolderIds }
         for (item in removedItems) {
-            getBlobFile(item).delete()
+            runCatching { getBlobFile(item).delete() }
+            thumbnailStore.deleteThumbnail(item.id)
         }
 
         val updated = current.copy(
@@ -320,8 +322,17 @@ class VaultRepository(private val context: Context) {
             ChunkedVaultCrypto.encryptStream(input, destFile, masterKey)
         } ?: throw IllegalStateException("Impossibile leggere \"$displayName\".")
 
+        val itemId = UUID.randomUUID().toString()
+        thumbnailStore.generateAndEncryptForUri(
+            context = context,
+            uri = uri,
+            mediaType = mediaType,
+            itemId = itemId,
+            masterKey = masterKey
+        )
+
         return VaultItem(
-            id = UUID.randomUUID().toString(),
+            id = itemId,
             folderId = folderId,
             name = displayName,
             mimeType = mimeType,
@@ -395,8 +406,27 @@ class VaultRepository(private val context: Context) {
     fun deleteItem(masterKey: ByteArray, itemId: String): VaultIndex {
         val current = loadIndex(masterKey)
         val item = current.items.firstOrNull { it.id == itemId } ?: return current
-        getBlobFile(item).delete()
+        runCatching { getBlobFile(item).delete() }
+        thumbnailStore.deleteThumbnail(item.id)
         val updated = current.copy(items = current.items.filterNot { it.id == itemId })
+        saveIndex(masterKey, updated)
+        return updated
+    }
+
+    fun moveItems(masterKey: ByteArray, itemIds: Set<String>, targetFolderId: String?): VaultIndex {
+        val current = loadIndex(masterKey)
+        val updated = VaultOrganizer.moveItems(current, itemIds, targetFolderId)
+        saveIndex(masterKey, updated)
+        return updated
+    }
+
+    fun deleteItems(masterKey: ByteArray, itemIds: Set<String>): VaultIndex {
+        val current = loadIndex(masterKey)
+        val (updated, removed) = VaultOrganizer.deleteItems(current, itemIds)
+        for (item in removed) {
+            runCatching { getBlobFile(item).delete() }
+            thumbnailStore.deleteThumbnail(item.id)
+        }
         saveIndex(masterKey, updated)
         return updated
     }

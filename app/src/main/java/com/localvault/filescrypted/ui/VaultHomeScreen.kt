@@ -1,9 +1,13 @@
 package com.localvault.filescrypted.ui
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,13 +25,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -36,11 +47,14 @@ import androidx.compose.material.icons.outlined.DriveFolderUpload
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.UploadFile
@@ -76,7 +90,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +102,7 @@ import com.localvault.filescrypted.data.TransferProgress
 import com.localvault.filescrypted.data.VaultFolder
 import com.localvault.filescrypted.data.VaultItem
 import com.localvault.filescrypted.data.VaultMediaType
+import com.localvault.filescrypted.data.VaultSortOrder
 import com.localvault.filescrypted.player.PlaybackUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,6 +113,8 @@ fun VaultHomeScreen(
     onNavigateUp: () -> Unit,
     onOpenFolder: (String?) -> Unit,
     onSelectFilter: (MediaFilter) -> Unit,
+    onSelectSortOrder: (VaultSortOrder) -> Unit,
+    onToggleViewMode: () -> Unit,
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -110,6 +129,12 @@ fun VaultHomeScreen(
     onRenameItem: (String, String) -> Unit,
     onExportItem: (VaultItem) -> Unit,
     onDeleteItem: (String) -> Unit,
+    onToggleItemSelection: (String) -> Unit,
+    onSelectAllItems: () -> Unit,
+    onClearSelection: () -> Unit,
+    onMoveItems: (Set<String>, String?) -> Unit,
+    onDeleteSelectedItems: () -> Unit,
+    onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
     onCancelTransfer: () -> Unit,
     onExpandAudioPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -119,12 +144,15 @@ fun VaultHomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddSheet by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var folderToRename by remember { mutableStateOf<VaultFolder?>(null) }
     var folderToDelete by remember { mutableStateOf<VaultFolder?>(null) }
     var folderToExport by remember { mutableStateOf<VaultFolder?>(null) }
     var itemToRename by remember { mutableStateOf<VaultItem?>(null) }
     var itemToDelete by remember { mutableStateOf<VaultItem?>(null) }
     var itemToExport by remember { mutableStateOf<VaultItem?>(null) }
+    var moveTargetIds by remember { mutableStateOf<Set<String>?>(null) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage ?: return@LaunchedEffect
@@ -132,6 +160,7 @@ fun VaultHomeScreen(
         onConsumeStatusMessage()
     }
 
+    val isSelectionMode = uiState.selectedItemIds.isNotEmpty()
     val currentTitle = uiState.breadcrumbs.lastOrNull()?.name ?: "Encrypted Files"
     val showAudioMiniPlayer = playbackState.isAudioMode && playbackState.activeItem != null && uiState.activeVideoItem == null
 
@@ -139,92 +168,122 @@ fun VaultHomeScreen(
         containerColor = VaultColors.Background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = VaultColors.Background,
-                    titleContentColor = VaultColors.TextPrimary
-                ),
-                navigationIcon = {
-                    if (uiState.currentFolderId != null) {
-                        IconButton(onClick = onNavigateUp) {
+            if (isSelectionMode) {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = VaultColors.SurfaceElevated,
+                        titleContentColor = VaultColors.TextPrimary
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = onClearSelection) {
+                            Icon(Icons.Outlined.Close, "Annulla selezione", tint = VaultColors.TextPrimary)
+                        }
+                    },
+                    title = {
+                        Text(
+                            text = "${uiState.selectedItemIds.size} selezionati",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    },
+                    actions = {
+                        IconButton(onClick = onSelectAllItems) {
+                            Icon(Icons.Outlined.SelectAll, "Seleziona tutto", tint = VaultColors.TextPrimary)
+                        }
+                        IconButton(onClick = { moveTargetIds = uiState.selectedItemIds }) {
+                            Icon(Icons.AutoMirrored.Outlined.DriveFileMove, "Sposta", tint = VaultColors.Primary)
+                        }
+                        IconButton(onClick = { confirmBulkDelete = true }) {
+                            Icon(Icons.Outlined.Delete, "Elimina selezionati", tint = VaultColors.Danger)
+                        }
+                    }
+                )
+            } else {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = VaultColors.Background,
+                        titleContentColor = VaultColors.TextPrimary
+                    ),
+                    navigationIcon = {
+                        if (uiState.currentFolderId != null) {
+                            IconButton(onClick = onNavigateUp) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = "Indietro",
+                                    tint = VaultColors.TextPrimary
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .padding(start = 12.dp)
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(VaultColors.PrimaryDark),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Shield,
+                                    contentDescription = null,
+                                    tint = VaultColors.Primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    },
+                    title = {
+                        Column {
+                            Text(
+                                text = currentTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (uiState.currentFolderId == null) {
+                                Text(
+                                    text = "Offline • ${formatFileSize(uiState.totalStorageBytes)} cifrati",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VaultColors.TextSecondary
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onToggleSearch) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                                contentDescription = "Indietro",
+                                imageVector = if (uiState.isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
+                                contentDescription = "Cerca",
                                 tint = VaultColors.TextPrimary
                             )
                         }
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 12.dp)
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(VaultColors.PrimaryDark),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        IconButton(onClick = onOpenSettings) {
                             Icon(
-                                imageVector = Icons.Outlined.Shield,
-                                contentDescription = null,
-                                tint = VaultColors.Primary,
-                                modifier = Modifier.size(19.dp)
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Impostazioni",
+                                tint = VaultColors.TextPrimary
+                            )
+                        }
+                        IconButton(onClick = onLockVault) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Blocca caveau",
+                                tint = VaultColors.TextPrimary
                             )
                         }
                     }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = currentTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (uiState.currentFolderId == null) {
-                            Text(
-                                text = "Offline • ${formatFileSize(uiState.totalStorageBytes)} cifrati",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = VaultColors.TextSecondary
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onToggleSearch) {
-                        Icon(
-                            imageVector = if (uiState.isSearchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
-                            contentDescription = "Cerca",
-                            tint = VaultColors.TextPrimary
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = "Impostazioni",
-                            tint = VaultColors.TextPrimary
-                        )
-                    }
-                    IconButton(onClick = onLockVault) {
-                        Icon(
-                            imageVector = Icons.Outlined.Lock,
-                            contentDescription = "Blocca caveau",
-                            tint = VaultColors.TextPrimary
-                        )
-                    }
-                }
-            )
+                )
+            }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showAddSheet = true },
-                containerColor = VaultColors.Primary,
-                contentColor = VaultColors.OnPrimary,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.padding(bottom = if (showAudioMiniPlayer) 68.dp else 0.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = "Aggiungi"
-                )
+            if (!isSelectionMode) {
+                FloatingActionButton(
+                    onClick = { showAddSheet = true },
+                    containerColor = VaultColors.Primary,
+                    contentColor = VaultColors.OnPrimary,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.padding(bottom = if (showAudioMiniPlayer) 68.dp else 0.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Aggiungi")
+                }
             }
         },
         bottomBar = {
@@ -269,20 +328,12 @@ fun VaultHomeScreen(
                         autoCorrectEnabled = false
                     ),
                     leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Search,
-                            contentDescription = null,
-                            tint = VaultColors.TextSecondary
-                        )
+                        Icon(Icons.Outlined.Search, null, tint = VaultColors.TextSecondary)
                     },
                     trailingIcon = {
                         if (uiState.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Pulisci",
-                                    tint = VaultColors.TextSecondary
-                                )
+                                Icon(Icons.Outlined.Close, "Pulisci", tint = VaultColors.TextSecondary)
                             }
                         }
                     },
@@ -328,12 +379,12 @@ fun VaultHomeScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 8.dp,
+                        top = 6.dp,
                         bottom = if (showAudioMiniPlayer) 96.dp else 88.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (showHero) {
+                    if (showHero && !isSelectionMode) {
                         item(key = "section_hero") {
                             VaultHeroCard(
                                 storageBytes = uiState.totalStorageBytes,
@@ -380,23 +431,142 @@ fun VaultHomeScreen(
                     }
 
                     if (uiState.visibleItems.isNotEmpty()) {
-                        item(key = "section_files") {
-                            Text(
-                                text = if (uiState.selectedFilter == MediaFilter.ALL) "File" else uiState.selectedFilter.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VaultColors.TextSecondary,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                            )
+                        item(key = "section_files_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (uiState.selectedFilter == MediaFilter.ALL) {
+                                        "File (${uiState.visibleItems.size})"
+                                    } else {
+                                        "${uiState.selectedFilter.label} (${uiState.visibleItems.size})"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VaultColors.TextSecondary
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { showSortMenu = true }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Outlined.Sort,
+                                                contentDescription = "Ordina",
+                                                tint = VaultColors.TextSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(
+                                                text = uiState.sortOrder.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = VaultColors.TextSecondary
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showSortMenu,
+                                            onDismissRequest = { showSortMenu = false },
+                                            containerColor = VaultColors.SurfaceElevated
+                                        ) {
+                                            VaultSortOrder.entries.forEach { order ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = order.label,
+                                                            color = if (order == uiState.sortOrder) {
+                                                                VaultColors.Primary
+                                                            } else {
+                                                                VaultColors.TextPrimary
+                                                            }
+                                                        )
+                                                    },
+                                                    trailingIcon = if (order == uiState.sortOrder) {
+                                                        { Icon(Icons.Outlined.Check, null, tint = VaultColors.Primary, modifier = Modifier.size(16.dp)) }
+                                                    } else null,
+                                                    onClick = {
+                                                        showSortMenu = false
+                                                        onSelectSortOrder(order)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = onToggleViewMode,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.isGridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                                            contentDescription = if (uiState.isGridView) "Vista lista" else "Vista griglia",
+                                            tint = VaultColors.Primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        items(uiState.visibleItems, key = { it.id }) { item ->
-                            FileRowCard(
-                                item = item,
-                                isCurrentlyPlaying = playbackState.activeItem?.id == item.id && playbackState.isPlaying,
-                                onClick = { onOpenItem(item) },
-                                onExport = { itemToExport = item },
-                                onRename = { itemToRename = item },
-                                onDelete = { itemToDelete = item }
-                            )
+
+                        if (uiState.isGridView) {
+                            val itemRows = uiState.visibleItems.chunked(2)
+                            items(itemRows, key = { row -> "grid_${row.first().id}" }) { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    row.forEach { item ->
+                                        val isSelected = item.id in uiState.selectedItemIds
+                                        FileGridCard(
+                                            item = item,
+                                            showThumbnails = uiState.showThumbnails,
+                                            isSelectionMode = isSelectionMode,
+                                            isSelected = isSelected,
+                                            isCurrentlyPlaying = playbackState.activeItem?.id == item.id && playbackState.isPlaying,
+                                            onLoadThumbnail = onLoadThumbnail,
+                                            onClick = {
+                                                if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
+                                            },
+                                            onLongClick = { onToggleItemSelection(item.id) },
+                                            onSelect = { onToggleItemSelection(item.id) },
+                                            onMove = { moveTargetIds = setOf(item.id) },
+                                            onExport = { itemToExport = item },
+                                            onRename = { itemToRename = item },
+                                            onDelete = { itemToDelete = item },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (row.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            items(uiState.visibleItems, key = { it.id }) { item ->
+                                val isSelected = item.id in uiState.selectedItemIds
+                                FileRowCard(
+                                    item = item,
+                                    showThumbnails = uiState.showThumbnails,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    isCurrentlyPlaying = playbackState.activeItem?.id == item.id && playbackState.isPlaying,
+                                    onLoadThumbnail = onLoadThumbnail,
+                                    onClick = {
+                                        if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
+                                    },
+                                    onLongClick = { onToggleItemSelection(item.id) },
+                                    onSelect = { onToggleItemSelection(item.id) },
+                                    onMove = { moveTargetIds = setOf(item.id) },
+                                    onExport = { itemToExport = item },
+                                    onRename = { itemToRename = item },
+                                    onDelete = { itemToDelete = item }
+                                )
+                            }
                         }
                     }
                 }
@@ -443,7 +613,7 @@ fun VaultHomeScreen(
                 AddActionRow(
                     icon = Icons.Outlined.UploadFile,
                     title = "Importa file",
-                    subtitle = "Video, audio, foto o documenti tramite Storage Access Framework",
+                    subtitle = "Video, audio, foto, PDF o documenti tramite Storage Access Framework",
                     onClick = {
                         showAddSheet = false
                         onImportFiles()
@@ -516,6 +686,30 @@ fun VaultHomeScreen(
         )
     }
 
+    if (confirmBulkDelete) {
+        ConfirmDeleteDialog(
+            title = "Elimina ${uiState.selectedItemIds.size} file",
+            message = "Vuoi eliminare definitivamente tutti i file selezionati dal caveau?",
+            onDismiss = { confirmBulkDelete = false },
+            onConfirm = {
+                confirmBulkDelete = false
+                onDeleteSelectedItems()
+            }
+        )
+    }
+
+    moveTargetIds?.let { ids ->
+        MoveDestinationDialog(
+            itemCount = ids.size,
+            folders = uiState.allFolders,
+            onDismiss = { moveTargetIds = null },
+            onSelectDestination = { destId ->
+                moveTargetIds = null
+                onMoveItems(ids, destId)
+            }
+        )
+    }
+
     folderToExport?.let { folder ->
         AlertDialog(
             onDismissRequest = { folderToExport = null },
@@ -569,6 +763,450 @@ fun VaultHomeScreen(
             }
         )
     }
+}
+
+@Composable
+private fun VaultThumbnailBox(
+    item: VaultItem,
+    showThumbnails: Boolean,
+    onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
+    modifier: Modifier = Modifier,
+    iconSizeDp: Int = 24
+) {
+    val (icon, badgeColor) = mediaIconAndColor(item.mediaType)
+    val supportsThumb = showThumbnails &&
+        (item.mediaType == VaultMediaType.IMAGE || item.mediaType == VaultMediaType.VIDEO)
+    var thumbBitmap by remember(item.id, supportsThumb) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(item.id, supportsThumb) {
+        if (supportsThumb) {
+            thumbBitmap = onLoadThumbnail(item)
+        } else {
+            thumbBitmap = null
+        }
+    }
+
+    Box(
+        modifier = modifier.background(badgeColor.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = thumbBitmap
+        if (bmp != null && !bmp.isRecycled) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (item.mediaType == VaultMediaType.VIDEO) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = badgeColor,
+                modifier = Modifier.size(iconSizeDp.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileGridCard(
+    item: VaultItem,
+    showThumbnails: Boolean,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    isCurrentlyPlaying: Boolean,
+    onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onSelect: () -> Unit,
+    onMove: () -> Unit,
+    onExport: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val (icon, badgeColor) = mediaIconAndColor(item.mediaType)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(VaultColors.Surface)
+            .border(
+                width = if (isSelected) 2.dp else 1.dp,
+                color = when {
+                    isSelected -> VaultColors.Primary
+                    isCurrentlyPlaying -> badgeColor.copy(alpha = 0.65f)
+                    else -> VaultColors.Border
+                },
+                shape = RoundedCornerShape(14.dp)
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.35f)
+                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+        ) {
+            VaultThumbnailBox(
+                item = item,
+                showThumbnails = showThumbnails,
+                onLoadThumbnail = onLoadThumbnail,
+                iconSizeDp = 34,
+                modifier = Modifier.fillMaxSize()
+            )
+            item.durationMs?.takeIf { it > 0L }?.let { dur ->
+                Text(
+                    text = formatDuration(dur),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.68f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) VaultColors.Primary else Color.Black.copy(alpha = 0.55f))
+                        .border(1.dp, if (isSelected) VaultColors.Primary else Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSelected) {
+                        Icon(Icons.Outlined.Check, null, tint = VaultColors.OnPrimary, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VaultColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatFileSize(item.sizeBytes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VaultColors.TextSecondary,
+                    maxLines = 1
+                )
+            }
+            if (!isSelectionMode) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = "Azioni file",
+                            tint = VaultColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    FileActionsMenu(
+                        expanded = menuExpanded,
+                        openIcon = icon,
+                        badgeColor = badgeColor,
+                        onDismiss = { menuExpanded = false },
+                        onOpen = onClick,
+                        onSelect = onSelect,
+                        onMove = onMove,
+                        onExport = onExport,
+                        onRename = onRename,
+                        onDelete = onDelete
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FileRowCard(
+    item: VaultItem,
+    showThumbnails: Boolean,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    isCurrentlyPlaying: Boolean,
+    onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onSelect: () -> Unit,
+    onMove: () -> Unit,
+    onExport: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val (icon, badgeColor) = mediaIconAndColor(item.mediaType)
+    val metaParts = buildList {
+        add(formatFileSize(item.sizeBytes))
+        item.durationMs?.takeIf { it > 0L }?.let { add(formatDuration(it)) }
+        if (isCurrentlyPlaying) add("In riproduzione")
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isSelected) VaultColors.PrimaryDark.copy(alpha = 0.4f) else VaultColors.Surface)
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = when {
+                    isSelected -> VaultColors.Primary
+                    isCurrentlyPlaying -> badgeColor.copy(alpha = 0.6f)
+                    else -> VaultColors.Border
+                },
+                shape = RoundedCornerShape(14.dp)
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) VaultColors.Primary else Color.Transparent)
+                    .border(1.5.dp, if (isSelected) VaultColors.Primary else VaultColors.TextSecondary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Icon(Icons.Outlined.Check, null, tint = VaultColors.OnPrimary, modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+        }
+        VaultThumbnailBox(
+            item = item,
+            showThumbnails = showThumbnails,
+            onLoadThumbnail = onLoadThumbnail,
+            iconSizeDp = 24,
+            modifier = Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(12.dp))
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = VaultColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = metaParts.joinToString(" • "),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isCurrentlyPlaying) badgeColor else VaultColors.TextSecondary,
+                maxLines = 1
+            )
+        }
+        if (!isSelectionMode && (item.mediaType == VaultMediaType.VIDEO || item.mediaType == VaultMediaType.AUDIO)) {
+            Icon(
+                imageVector = Icons.Outlined.PlayArrow,
+                contentDescription = null,
+                tint = badgeColor,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        if (!isSelectionMode) {
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(Icons.Outlined.MoreVert, "Azioni file", tint = VaultColors.TextSecondary)
+                }
+                FileActionsMenu(
+                    expanded = menuExpanded,
+                    openIcon = icon,
+                    badgeColor = badgeColor,
+                    onDismiss = { menuExpanded = false },
+                    onOpen = onClick,
+                    onSelect = onSelect,
+                    onMove = onMove,
+                    onExport = onExport,
+                    onRename = onRename,
+                    onDelete = onDelete
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FileActionsMenu(
+    expanded: Boolean,
+    openIcon: ImageVector,
+    badgeColor: Color,
+    onDismiss: () -> Unit,
+    onOpen: () -> Unit,
+    onSelect: () -> Unit,
+    onMove: () -> Unit,
+    onExport: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = VaultColors.SurfaceElevated
+    ) {
+        DropdownMenuItem(
+            text = { Text("Apri", color = VaultColors.TextPrimary) },
+            leadingIcon = { Icon(openIcon, null, tint = badgeColor) },
+            onClick = {
+                onDismiss()
+                onOpen()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Seleziona", color = VaultColors.TextPrimary) },
+            leadingIcon = { Icon(Icons.Outlined.CheckBoxOutlineBlank, null, tint = VaultColors.TextPrimary) },
+            onClick = {
+                onDismiss()
+                onSelect()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Sposta in…", color = VaultColors.TextPrimary) },
+            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null, tint = VaultColors.Primary) },
+            onClick = {
+                onDismiss()
+                onMove()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Esporta (in chiaro)", color = VaultColors.TextPrimary) },
+            leadingIcon = { Icon(Icons.Outlined.Download, null, tint = VaultColors.Primary) },
+            onClick = {
+                onDismiss()
+                onExport()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Rinomina", color = VaultColors.TextPrimary) },
+            leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = VaultColors.TextPrimary) },
+            onClick = {
+                onDismiss()
+                onRename()
+            }
+        )
+        DropdownMenuItem(
+            text = { Text("Elimina", color = VaultColors.Danger) },
+            leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = VaultColors.Danger) },
+            onClick = {
+                onDismiss()
+                onDelete()
+            }
+        )
+    }
+}
+
+@Composable
+private fun MoveDestinationDialog(
+    itemCount: Int,
+    folders: List<VaultFolder>,
+    onDismiss: () -> Unit,
+    onSelectDestination: (String?) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = VaultColors.SurfaceElevated,
+        title = {
+            Text(
+                text = if (itemCount == 1) "Sposta file in…" else "Sposta $itemCount file in…",
+                color = VaultColors.TextPrimary
+            )
+        },
+        text = {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                item(key = "dest_root") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VaultColors.Surface)
+                            .clickable { onSelectDestination(null) }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Home, null, tint = VaultColors.Primary, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text("Home (principale)", color = VaultColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                items(folders, key = { it.id }) { folder ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VaultColors.Surface)
+                            .clickable { onSelectDestination(folder.id) }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Folder, null, tint = VaultColors.FolderAccent, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = folder.name,
+                            color = VaultColors.TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annulla", color = VaultColors.TextSecondary)
+            }
+        }
+    )
 }
 
 @Composable
@@ -660,19 +1298,9 @@ private fun QuickActionButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = VaultColors.Primary,
-            modifier = Modifier.size(16.dp)
-        )
+        Icon(icon, null, tint = VaultColors.Primary, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = VaultColors.TextPrimary,
-            maxLines = 1
-        )
+        Text(label, style = MaterialTheme.typography.labelMedium, color = VaultColors.TextPrimary, maxLines = 1)
     }
 }
 
@@ -698,12 +1326,7 @@ private fun BreadcrumbRow(
                 .padding(horizontal = 6.dp, vertical = 4.dp)
         )
         breadcrumbs.forEachIndexed { index, folder ->
-            Icon(
-                imageVector = Icons.Outlined.ChevronRight,
-                contentDescription = null,
-                tint = VaultColors.TextSecondary,
-                modifier = Modifier.size(16.dp)
-            )
+            Icon(Icons.Outlined.ChevronRight, null, tint = VaultColors.TextSecondary, modifier = Modifier.size(16.dp))
             val isLast = index == breadcrumbs.lastIndex
             Text(
                 text = folder.name,
@@ -788,12 +1411,7 @@ private fun FolderCard(
                 .background(VaultColors.PrimaryDark),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Folder,
-                contentDescription = null,
-                tint = VaultColors.FolderAccent,
-                modifier = Modifier.size(21.dp)
-            )
+            Icon(Icons.Outlined.Folder, null, tint = VaultColors.FolderAccent, modifier = Modifier.size(21.dp))
         }
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -816,12 +1434,7 @@ private fun FolderCard(
                 onClick = { menuExpanded = true },
                 modifier = Modifier.size(32.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "Azioni cartella",
-                    tint = VaultColors.TextSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
+                Icon(Icons.Outlined.MoreVert, "Azioni cartella", tint = VaultColors.TextSecondary, modifier = Modifier.size(18.dp))
             }
             DropdownMenu(
                 expanded = menuExpanded,
@@ -830,126 +1443,6 @@ private fun FolderCard(
             ) {
                 DropdownMenuItem(
                     text = { Text("Esporta cartella (in chiaro)", color = VaultColors.TextPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Download, null, tint = VaultColors.Primary) },
-                    onClick = {
-                        menuExpanded = false
-                        onExport()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Rinomina", color = VaultColors.TextPrimary) },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = VaultColors.TextPrimary) },
-                    onClick = {
-                        menuExpanded = false
-                        onRename()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Elimina", color = VaultColors.Danger) },
-                    leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = VaultColors.Danger) },
-                    onClick = {
-                        menuExpanded = false
-                        onDelete()
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileRowCard(
-    item: VaultItem,
-    isCurrentlyPlaying: Boolean,
-    onClick: () -> Unit,
-    onExport: () -> Unit,
-    onRename: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    val (icon, badgeColor) = mediaIconAndColor(item.mediaType)
-    val metaParts = buildList {
-        add(formatFileSize(item.sizeBytes))
-        item.durationMs?.takeIf { it > 0L }?.let { add(formatDuration(it)) }
-        if (isCurrentlyPlaying) add("In riproduzione")
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(VaultColors.Surface)
-            .border(
-                width = 1.dp,
-                color = if (isCurrentlyPlaying) badgeColor.copy(alpha = 0.6f) else VaultColors.Border,
-                shape = RoundedCornerShape(14.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(badgeColor.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = badgeColor,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = VaultColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = metaParts.joinToString(" • "),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (isCurrentlyPlaying) badgeColor else VaultColors.TextSecondary,
-                maxLines = 1
-            )
-        }
-        if (item.mediaType == VaultMediaType.VIDEO || item.mediaType == VaultMediaType.AUDIO) {
-            Icon(
-                imageVector = Icons.Outlined.PlayArrow,
-                contentDescription = null,
-                tint = badgeColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "Azioni file",
-                    tint = VaultColors.TextSecondary
-                )
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                containerColor = VaultColors.SurfaceElevated
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Apri", color = VaultColors.TextPrimary) },
-                    leadingIcon = { Icon(icon, null, tint = badgeColor) },
-                    onClick = {
-                        menuExpanded = false
-                        onClick()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("Esporta (in chiaro)", color = VaultColors.TextPrimary) },
                     leadingIcon = { Icon(Icons.Outlined.Download, null, tint = VaultColors.Primary) },
                     onClick = {
                         menuExpanded = false
@@ -993,12 +1486,8 @@ fun TransferProgressCard(
     ) {
         val header = buildString {
             append(progress.kind.title)
-            if (progress.totalFiles > 0) {
-                append(": ${progress.processedFiles}/${progress.totalFiles} file")
-            }
-            if (progress.extraLabel.isNotEmpty()) {
-                append(" (${progress.extraLabel})")
-            }
+            if (progress.totalFiles > 0) append(": ${progress.processedFiles}/${progress.totalFiles} file")
+            if (progress.extraLabel.isNotEmpty()) append(" (${progress.extraLabel})")
         }
         val subtitle = buildString {
             if (progress.totalBytes > 0L) {
@@ -1038,10 +1527,8 @@ fun TransferProgressCard(
 
         Spacer(modifier = Modifier.height(6.dp))
         val fraction = when {
-            progress.totalBytes > 0L ->
-                (progress.bytesTransferred.toFloat() / progress.totalBytes.toFloat()).coerceIn(0f, 1f)
-            progress.totalFiles > 0 ->
-                (progress.processedFiles.toFloat() / progress.totalFiles.toFloat()).coerceIn(0f, 1f)
+            progress.totalBytes > 0L -> (progress.bytesTransferred.toFloat() / progress.totalBytes.toFloat()).coerceIn(0f, 1f)
+            progress.totalFiles > 0 -> (progress.processedFiles.toFloat() / progress.totalFiles.toFloat()).coerceIn(0f, 1f)
             else -> null
         }
         if (fraction != null) {
@@ -1089,12 +1576,7 @@ private fun VaultEmptyState(
                 .background(VaultColors.SurfaceElevated),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Outlined.FolderOpen,
-                contentDescription = null,
-                tint = VaultColors.Primary,
-                modifier = Modifier.size(34.dp)
-            )
+            Icon(Icons.Outlined.FolderOpen, null, tint = VaultColors.Primary, modifier = Modifier.size(34.dp))
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(
@@ -1159,25 +1641,12 @@ private fun AddActionRow(
                 .background(VaultColors.PrimaryDark),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = VaultColors.Primary,
-                modifier = Modifier.size(22.dp)
-            )
+            Icon(icon, null, tint = VaultColors.Primary, modifier = Modifier.size(22.dp))
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = VaultColors.TextPrimary
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = VaultColors.TextSecondary
-            )
+            Text(title, style = MaterialTheme.typography.titleMedium, color = VaultColors.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = VaultColors.TextSecondary)
         }
     }
 }

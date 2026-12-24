@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -36,6 +38,7 @@ import com.localvault.filescrypted.data.VaultItem
 import com.localvault.filescrypted.ui.AudioPlayerSheet
 import com.localvault.filescrypted.ui.FilesCryptedTheme
 import com.localvault.filescrypted.ui.ImageViewerDialog
+import com.localvault.filescrypted.ui.PdfViewerDialog
 import com.localvault.filescrypted.ui.SettingsScreen
 import com.localvault.filescrypted.ui.VaultAuthState
 import com.localvault.filescrypted.ui.VaultHomeScreen
@@ -167,6 +170,7 @@ class MainActivity : AppCompatActivity() {
             IntentFilter(Intent.ACTION_SCREEN_OFF),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        handleIncomingShareIntent(intent)
 
         setContent {
             WithIncognitoKeyboard {
@@ -228,6 +232,7 @@ class MainActivity : AppCompatActivity() {
                                     isBiometricEnabled = uiState.isBiometricEnabled,
                                     autoPromptBiometric = uiState.autoPromptBiometric,
                                     autoLockDelaySeconds = uiState.autoLockDelaySeconds,
+                                    showThumbnails = uiState.showThumbnails,
                                     biometricAvailability = biometricAvailability,
                                     biometricStatusError = uiState.biometricStatusError,
                                     isBusy = uiState.isBusy,
@@ -240,6 +245,7 @@ class MainActivity : AppCompatActivity() {
                                         if (enable) launchBiometricEnrollment() else viewModel.disableBiometric()
                                     },
                                     onToggleAutoPromptBiometric = viewModel::setAutoPromptBiometric,
+                                    onToggleShowThumbnails = viewModel::setShowThumbnails,
                                     onSelectAutoLockDelay = viewModel::setAutoLockDelaySeconds,
                                     onOpenBiometricSettings = ::openBiometricSystemSettings,
                                     onChangeMasterPassword = viewModel::changeMasterPassword,
@@ -251,8 +257,12 @@ class MainActivity : AppCompatActivity() {
                                     onConsumeStatusMessage = viewModel::consumeStatusMessage
                                 )
                             } else {
-                                BackHandler(enabled = uiState.currentFolderId != null) {
-                                    viewModel.navigateUp()
+                                BackHandler(enabled = uiState.currentFolderId != null || uiState.selectedItemIds.isNotEmpty()) {
+                                    if (uiState.selectedItemIds.isNotEmpty()) {
+                                        viewModel.clearSelection()
+                                    } else {
+                                        viewModel.navigateUp()
+                                    }
                                 }
 
                                 VaultHomeScreen(
@@ -261,6 +271,8 @@ class MainActivity : AppCompatActivity() {
                                     onNavigateUp = { viewModel.navigateUp() },
                                     onOpenFolder = viewModel::openFolder,
                                     onSelectFilter = viewModel::selectFilter,
+                                    onSelectSortOrder = viewModel::setSortOrder,
+                                    onToggleViewMode = viewModel::toggleViewMode,
                                     onToggleSearch = viewModel::toggleSearch,
                                     onSearchQueryChange = viewModel::updateSearchQuery,
                                     onOpenSettings = { viewModel.setSettingsOpen(true) },
@@ -275,6 +287,12 @@ class MainActivity : AppCompatActivity() {
                                     onRenameItem = viewModel::renameItem,
                                     onExportItem = ::launchExportFilePicker,
                                     onDeleteItem = viewModel::deleteItem,
+                                    onToggleItemSelection = viewModel::toggleItemSelection,
+                                    onSelectAllItems = viewModel::selectAllVisibleItems,
+                                    onClearSelection = viewModel::clearSelection,
+                                    onMoveItems = viewModel::moveItems,
+                                    onDeleteSelectedItems = viewModel::deleteSelectedItems,
+                                    onLoadThumbnail = viewModel::loadThumbnail,
                                     onCancelTransfer = viewModel::cancelActiveTransfer,
                                     onExpandAudioPlayer = { viewModel.setAudioSheetExpanded(true) },
                                     onTogglePlayPause = viewModel.playerController::togglePlayPause,
@@ -287,8 +305,28 @@ class MainActivity : AppCompatActivity() {
                                         item = videoItem,
                                         player = viewModel.playerController.player,
                                         playbackState = playbackState,
+                                        items = uiState.activeVideoList,
+                                        currentIndex = uiState.activeVideoIndex,
+                                        onNavigate = viewModel::navigateVideoTo,
+                                        onTogglePlayPause = viewModel.playerController::togglePlayPause,
+                                        onSeekTo = viewModel.playerController::seekTo,
+                                        onSeekBy = viewModel.playerController::seekBy,
                                         onClose = viewModel::closeVideoPlayer
                                     )
+                                }
+
+                                uiState.activePdfItem?.let { pdfItem ->
+                                    val pair = remember(pdfItem.id) { viewModel.openPdfKeyAndBlob(pdfItem) }
+                                    if (pair != null) {
+                                        PdfViewerDialog(
+                                            item = pdfItem,
+                                            blobFile = pair.first,
+                                            masterKeyCopy = pair.second,
+                                            onClose = viewModel::closePdfViewer
+                                        )
+                                    } else {
+                                        LaunchedEffect(pdfItem.id) { viewModel.closePdfViewer() }
+                                    }
                                 }
 
                                 val activeImg = uiState.activeImageItem
@@ -297,6 +335,9 @@ class MainActivity : AppCompatActivity() {
                                     ImageViewerDialog(
                                         item = activeImg,
                                         imageBytes = activeBytes,
+                                        items = uiState.activeImageList,
+                                        currentIndex = uiState.activeImageIndex,
+                                        onNavigate = viewModel::navigateImageTo,
                                         onClose = viewModel::closeImageViewer
                                     )
                                 }
@@ -316,6 +357,31 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent == null) return
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                listOfNotNull(uri)
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    .orEmpty()
+            }
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) {
+            // Clear intent action so configuration changes never re-import the same shared files.
+            intent.action = Intent.ACTION_MAIN
+            viewModel.queueSharedUris(uris)
         }
     }
 

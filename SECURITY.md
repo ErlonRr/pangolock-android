@@ -4,8 +4,9 @@
 
 | Version | Supported |
 |---------|-----------|
-| 1.1.x   | Yes       |
-| 1.0.x   | Upgrade to 1.1.0 |
+| 1.2.x   | Yes       |
+| 1.1.x   | Upgrade to 1.2.0 |
+| 1.0.x   | Upgrade to 1.2.0 |
 
 ## Security Design Summary
 
