@@ -31,6 +31,7 @@ enum class VaultMediaType {
 
 enum class MediaFilter(val label: String) {
     ALL("Tutti"),
+    FAVORITES("Preferiti"),
     VIDEO("Video"),
     AUDIO("Audio"),
     IMAGE("Foto"),
@@ -38,10 +39,16 @@ enum class MediaFilter(val label: String) {
 
     fun matches(type: VaultMediaType): Boolean = when (this) {
         ALL -> true
+        FAVORITES -> false
         VIDEO -> type == VaultMediaType.VIDEO
         AUDIO -> type == VaultMediaType.AUDIO
         IMAGE -> type == VaultMediaType.IMAGE
         FILE -> type == VaultMediaType.DOCUMENT || type == VaultMediaType.OTHER
+    }
+
+    fun matches(item: VaultItem): Boolean = when (this) {
+        FAVORITES -> item.isFavorite
+        else -> matches(item.mediaType)
     }
 }
 
@@ -61,7 +68,8 @@ data class VaultItem(
     val sizeBytes: Long,
     val durationMs: Long?,
     val blobFileName: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val isFavorite: Boolean = false
 )
 
 data class VaultIndex(

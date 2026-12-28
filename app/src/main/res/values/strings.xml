@@ -337,4 +337,36 @@
     <string name="hidden_vault_delete_btn">Delete this vault</string>
     <string name="hidden_vault_delete_title">Delete vault permanently?</string>
     <string name="hidden_vault_delete_msg">Enter this vault\'s Master Password to permanently delete all of its files, thumbnails, and index from this device. This cannot be undone.</string>
+
+    <string name="filter_favorites">Favorites</string>
+    <string name="fav_add">Add to favorites</string>
+    <string name="fav_remove">Remove from favorites</string>
+    <string name="scope_this_folder">This folder</string>
+    <string name="scope_all_vault">All vault</string>
+    <string name="view_compact_grid">Compact grid</string>
+    <string name="settings_reading_wake_title">Reading screen-on tolerance</string>
+    <string name="settings_reading_wake_sub">Inactivity timer for PDFs and documents. Videos always stay awake while playing.</string>
+    <string name="settings_reading_wake_system">System</string>
+    <string name="settings_reading_wake_3m">3 min</string>
+    <string name="settings_fastscroll_title">Fast-scroll bar side</string>
+    <string name="settings_fastscroll_sub">Overlay % slider for long lists, PDFs, and documents.</string>
+    <string name="settings_fastscroll_right">Right</string>
+    <string name="settings_fastscroll_left">Left</string>
+    <string name="settings_panic_shake_title">Panic shake-to-lock</string>
+    <string name="settings_panic_shake_sub">Shake twice firmly to lock immediately and clear the 2-min resume checkpoint.</string>
+    <string name="info_dialog_title">File info</string>
+    <string name="info_name">Name</string>
+    <string name="info_folder">Folder</string>
+    <string name="info_type">Type</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_resolution">Details</string>
+    <string name="info_added">Added</string>
+    <string name="player_rotate">Rotate screen</string>
+    <string name="player_touch_lock">Lock touch controls</string>
+    <string name="player_touch_unlock">Unlock controls</string>
+    <string name="pdf_night_mode">Night mode</string>
+    <string name="pdf_jump_title">Go to page</string>
+    <string name="pdf_jump_hint">Page number (1–%1$d)</string>
+    <string name="doc_sepia_mode">Sepia reading mode</string>
 </resources>

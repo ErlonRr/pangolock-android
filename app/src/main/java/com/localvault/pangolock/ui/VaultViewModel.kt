@@ -10,12 +10,16 @@ import androidx.lifecycle.viewModelScope
 import com.localvault.pangolock.R
 import com.localvault.pangolock.crypto.BiometricKeyWrapper
 import com.localvault.pangolock.crypto.BiometricMode
+import com.localvault.pangolock.crypto.ResumeCheckpointCrypto
+import com.localvault.pangolock.crypto.ResumeCheckpointPayload
+import com.localvault.pangolock.crypto.SealedResumeCheckpoint
 import com.localvault.pangolock.crypto.UnlockedVault
 import com.localvault.pangolock.crypto.VaultKeyManager
 import com.localvault.pangolock.crypto.VaultSession
 import com.localvault.pangolock.data.BackupInspection
 import com.localvault.pangolock.data.DocumentKind
 import com.localvault.pangolock.data.DocumentParser
+import com.localvault.pangolock.data.FolderTreeNode
 import com.localvault.pangolock.data.ImportProgress
 import com.localvault.pangolock.data.MediaFilter
 import com.localvault.pangolock.data.ParsedDocument
@@ -66,19 +70,27 @@ data class VaultUiState(
     val autoLockDelaySeconds: Int = 0,
     val showThumbnails: Boolean = true,
     val isGridView: Boolean = false,
+    val viewMode: Int = 0,
+    val fastScrollOnLeft: Boolean = false,
+    val readingKeepScreenSeconds: Int = 0,
+    val panicShakeLock: Boolean = false,
     val sortOrder: VaultSortOrder = VaultSortOrder.DATE_DESC,
     val selectedItemIds: Set<String> = emptySet(),
     val allFolders: List<VaultFolder> = emptyList(),
+    val folderTree: List<FolderTreeNode> = emptyList(),
     val biometricStatusError: String? = null,
     val passwordChangeError: String? = null,
     val passwordChangeSuccess: Boolean = false,
     val currentFolderId: String? = null,
     val breadcrumbs: List<VaultFolder> = emptyList(),
     val selectedFilter: MediaFilter = MediaFilter.ALL,
+    val isGlobalFilterScope: Boolean = false,
     val searchQuery: String = "",
     val isSearchVisible: Boolean = false,
     val visibleFolders: List<VaultFolder> = emptyList(),
     val folderCounts: Map<String, Int> = emptyMap(),
+    val folderSizes: Map<String, Long> = emptyMap(),
+    val relativeFolderPaths: Map<String, String> = emptyMap(),
     val visibleItems: List<VaultItem> = emptyList(),
     val categoryCounts: Map<MediaFilter, Int> = emptyMap(),
     val totalStorageBytes: Long = 0L,
@@ -88,8 +100,12 @@ data class VaultUiState(
     val activeVideoList: List<VaultItem> = emptyList(),
     val activeVideoIndex: Int = 0,
     val activePdfItem: VaultItem? = null,
+    val initialPdfPageIndex: Int = 0,
     val activeDocumentItem: VaultItem? = null,
     val activeParsedDocument: ParsedDocument? = null,
+    val initialDocScrollIndex: Int = 0,
+    val initialDocSheetIndex: Int = 0,
+    val pendingHomeScrollIndex: Int? = null,
     val activeImageItem: VaultItem? = null,
     val activeImageBytes: ByteArray? = null,
     val activeImageList: List<VaultItem> = emptyList(),
@@ -135,6 +151,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var systemPromptOpenedAtElapsedMs: Long? = null
     private var autoLockJob: Job? = null
+    private var resumeReaperJob: Job? = null
+    private var sealedResumeCheckpoint: SealedResumeCheckpoint? = null
+
+    private var currentHomeScrollIndex: Int = 0
+    private var currentPdfPageIndex: Int = 0
+    private var currentDocScrollIndex: Int = 0
+    private var currentDocSheetIndex: Int = 0
+    private val folderScrollPositions = mutableMapOf<String?, Pair<Int, Int>>()
+
+    private val preloadedImages = LinkedHashMap<String, ByteArray>()
+    private var preloadJob: Job? = null
 
     private var activeTransferJob: Job? = null
     private val transferCancelled = AtomicBoolean(false)
@@ -175,7 +202,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             autoPromptBiometric = currentPrefs.autoPromptBiometric,
             autoLockDelaySeconds = currentPrefs.autoLockDelaySeconds,
             showThumbnails = currentPrefs.showThumbnails,
-            isGridView = currentPrefs.isGridView,
+            isGridView = currentPrefs.viewMode != 0,
+            viewMode = currentPrefs.viewMode,
+            fastScrollOnLeft = currentPrefs.fastScrollOnLeft,
+            readingKeepScreenSeconds = currentPrefs.readingKeepScreenSeconds,
+            panicShakeLock = currentPrefs.panicShakeLock,
             sortOrder = savedSortOrder()
         )
     )
@@ -433,10 +464,65 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleViewMode() {
-        val next = !currentPrefs.isGridView
-        currentPrefs = currentPrefs.copy(isGridView = next)
+        cycleViewMode()
+    }
+
+    fun cycleViewMode() {
+        val nextMode = (currentPrefs.viewMode + 1) % 3
+        currentPrefs = currentPrefs.copy(viewMode = nextMode, isGridView = nextMode != 0)
         prefsStore.save(currentPrefs)
-        _uiState.update { it.copy(isGridView = next) }
+        _uiState.update { it.copy(viewMode = nextMode, isGridView = nextMode != 0) }
+    }
+
+    fun setFastScrollOnLeft(onLeft: Boolean) {
+        currentPrefs = currentPrefs.copy(fastScrollOnLeft = onLeft)
+        prefsStore.save(currentPrefs)
+        _uiState.update { it.copy(fastScrollOnLeft = onLeft) }
+    }
+
+    fun setReadingKeepScreenSeconds(seconds: Int) {
+        val safe = seconds.takeIf { it == 0 || it == 120 || it == 180 } ?: 0
+        currentPrefs = currentPrefs.copy(readingKeepScreenSeconds = safe)
+        prefsStore.save(currentPrefs)
+        _uiState.update { it.copy(readingKeepScreenSeconds = safe) }
+    }
+
+    fun setPanicShakeLock(enabled: Boolean) {
+        currentPrefs = currentPrefs.copy(panicShakeLock = enabled)
+        prefsStore.save(currentPrefs)
+        _uiState.update { it.copy(panicShakeLock = enabled) }
+    }
+
+    fun saveFolderScroll(folderId: String?, index: Int, offset: Int) {
+        folderScrollPositions[folderId] = index to offset
+        if (folderId == _uiState.value.currentFolderId) {
+            currentHomeScrollIndex = index
+        }
+    }
+
+    fun getFolderScroll(folderId: String?): Pair<Int, Int> =
+        folderScrollPositions[folderId] ?: (0 to 0)
+
+    fun consumePendingHomeScroll() {
+        _uiState.update { it.copy(pendingHomeScrollIndex = null) }
+    }
+
+    fun onPdfPageChanged(pageIndex: Int) {
+        currentPdfPageIndex = pageIndex.coerceAtLeast(0)
+    }
+
+    fun onDocumentPositionChanged(scrollIndex: Int, sheetIndex: Int) {
+        currentDocScrollIndex = scrollIndex.coerceAtLeast(0)
+        currentDocSheetIndex = sheetIndex.coerceAtLeast(0)
+    }
+
+    fun getFolderPathForItem(item: VaultItem): String {
+        return VaultOrganizer.buildRelativeFolderPath(rawIndex.folders, item.folderId, null) ?: "Home"
+    }
+
+    fun setGlobalFilterScope(global: Boolean) {
+        _uiState.update { it.copy(isGlobalFilterScope = global) }
+        recomputeVisibleState()
     }
 
     fun setSortOrder(order: VaultSortOrder) {
@@ -796,6 +882,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun switchSessionToVault(target: UnlockedVault) {
+        clearSealedResumeCheckpoint()
+        clearViewerRuntimeState()
         sessionEpoch.incrementAndGet()
         playerController.stopAndClear()
         repository.thumbnailStore.clearMemoryCache()
@@ -904,8 +992,91 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun lockVault() {
+    private fun clearSealedResumeCheckpoint() {
+        resumeReaperJob?.cancel()
+        resumeReaperJob = null
+        sealedResumeCheckpoint?.let { ResumeCheckpointCrypto.wipe(it) }
+        sealedResumeCheckpoint = null
+    }
+
+    private fun captureSealedResumeCheckpoint() {
+        val state = _uiState.value
+        if (state.authState != VaultAuthState.UNLOCKED) return
+        val keyCopy = session.keyCopy() ?: return
+        try {
+            val viewerKind: String
+            val viewerItemId: String?
+            var videoPos = 0L
+            when {
+                state.activeVideoItem != null -> {
+                    viewerKind = "VIDEO"
+                    viewerItemId = state.activeVideoItem.id
+                    videoPos = playbackState.value.positionMs.coerceAtLeast(0L)
+                }
+                state.activeImageItem != null -> {
+                    viewerKind = "IMAGE"
+                    viewerItemId = state.activeImageItem.id
+                }
+                state.activePdfItem != null -> {
+                    viewerKind = "PDF"
+                    viewerItemId = state.activePdfItem.id
+                }
+                state.activeDocumentItem != null -> {
+                    viewerKind = "DOC"
+                    viewerItemId = state.activeDocumentItem.id
+                }
+                else -> {
+                    viewerKind = "NONE"
+                    viewerItemId = null
+                }
+            }
+            val payload = ResumeCheckpointPayload(
+                folderId = state.currentFolderId,
+                filterName = state.selectedFilter.name,
+                isGlobalFilterScope = state.isGlobalFilterScope,
+                homeScrollIndex = currentHomeScrollIndex,
+                viewerKind = viewerKind,
+                itemId = viewerItemId,
+                videoPositionMs = videoPos,
+                pdfPageIndex = currentPdfPageIndex,
+                docScrollIndex = currentDocScrollIndex,
+                docSheetIndex = currentDocSheetIndex
+            )
+            val expiresAt = SystemClock.elapsedRealtime() + RESUME_TTL_MS
+            clearSealedResumeCheckpoint()
+            sealedResumeCheckpoint = ResumeCheckpointCrypto.seal(
+                payload = payload,
+                masterKey = keyCopy,
+                vaultId = activeVaultId,
+                expiresAtElapsedMs = expiresAt
+            )
+            resumeReaperJob = viewModelScope.launch {
+                delay(RESUME_TTL_MS)
+                clearSealedResumeCheckpoint()
+            }
+        } catch (_: Throwable) {
+            clearSealedResumeCheckpoint()
+        } finally {
+            Arrays.fill(keyCopy, 0.toByte())
+        }
+    }
+
+    private fun clearViewerRuntimeState() {
+        currentHomeScrollIndex = 0
+        currentPdfPageIndex = 0
+        currentDocScrollIndex = 0
+        currentDocSheetIndex = 0
+        folderScrollPositions.clear()
+        clearPreloadedImages()
+    }
+
+    fun lockVault(preserveResume: Boolean = false) {
         if (_uiState.value.authState == VaultAuthState.SETUP) return
+        if (preserveResume) {
+            captureSealedResumeCheckpoint()
+        } else {
+            clearSealedResumeCheckpoint()
+        }
         sessionEpoch.incrementAndGet()
         autoLockJob?.cancel()
         autoLockJob = null
@@ -919,6 +1090,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         playerController.stopAndClear()
         repository.thumbnailStore.clearMemoryCache()
         wipeActiveImageBytes()
+        clearViewerRuntimeState()
         session.wipe()
         activeVaultId = VaultKeyManager.PRIMARY_VAULT_ID
         rawIndex = VaultIndex()
@@ -929,7 +1101,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 autoPromptBiometric = currentPrefs.autoPromptBiometric,
                 autoLockDelaySeconds = currentPrefs.autoLockDelaySeconds,
                 showThumbnails = currentPrefs.showThumbnails,
-                isGridView = currentPrefs.isGridView,
+                isGridView = currentPrefs.viewMode != 0,
+                viewMode = currentPrefs.viewMode,
+                fastScrollOnLeft = currentPrefs.fastScrollOnLeft,
+                readingKeepScreenSeconds = currentPrefs.readingKeepScreenSeconds,
+                panicShakeLock = currentPrefs.panicShakeLock,
                 sortOrder = savedSortOrder()
             )
         }
@@ -938,6 +1114,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppStopped() {
         isAppInForeground = false
         if (_uiState.value.authState != VaultAuthState.UNLOCKED) return
+        // Always pause decrypted audio/video immediately on background, even during active transfers.
+        playerController.player.pause()
         if (activeTransferJob?.isActive == true) {
             pendingLockAfterTransfer = true
             return
@@ -949,10 +1127,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (currentPrefs.autoLockDelaySeconds <= 0) {
-            lockVault()
+            lockVault(preserveResume = true)
         } else {
-            // Always pause decrypted audio playback immediately on background.
-            playerController.player.pause()
             backgroundedAtElapsedMs = SystemClock.elapsedRealtime()
             scheduleAutoLockTimer(currentPrefs.autoLockDelaySeconds * 1000L)
         }
@@ -974,16 +1150,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value.authState == VaultAuthState.UNLOCKED &&
             activeTransferJob?.isActive != true
         ) {
-            lockVault()
+            lockVault(preserveResume = true)
         }
     }
 
     fun onScreenOff() {
         if (_uiState.value.authState != VaultAuthState.UNLOCKED) return
+        // Security invariant: never let decrypted media play with the screen off, even during active transfers.
+        playerController.stopAndClear()
         if (activeTransferJob?.isActive == true) {
             pendingLockAfterTransfer = true
+            wipeActiveImageBytes()
+            clearPreloadedImages()
+            _uiState.update {
+                it.copy(
+                    activeVideoItem = null,
+                    activeVideoList = emptyList(),
+                    activePdfItem = null,
+                    activeDocumentItem = null,
+                    activeParsedDocument = null,
+                    activeImageItem = null,
+                    activeImageBytes = null,
+                    isAudioSheetExpanded = false
+                )
+            }
         } else {
-            lockVault()
+            lockVault(preserveResume = true)
         }
     }
 
@@ -992,7 +1184,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         autoLockJob = viewModelScope.launch {
             delay(delayMs)
             if (!isAppInForeground && activeTransferJob?.isActive != true) {
-                lockVault()
+                lockVault(preserveResume = true)
             }
         }
     }
@@ -1000,7 +1192,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private fun finishTransferAndCheckLock() {
         if (pendingLockAfterTransfer || (!isAppInForeground && _uiState.value.authState == VaultAuthState.UNLOCKED)) {
             pendingLockAfterTransfer = false
-            lockVault()
+            lockVault(preserveResume = true)
         }
     }
 
@@ -1013,7 +1205,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 currentFolderId = folderId,
-                selectedFilter = MediaFilter.ALL
+                selectedFilter = MediaFilter.ALL,
+                isGlobalFilterScope = false
             )
         }
         recomputeVisibleState()
@@ -1022,7 +1215,12 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     fun navigateUp(): Boolean {
         val current = _uiState.value.currentFolderId ?: return false
         val parent = rawIndex.folders.firstOrNull { it.id == current }?.parentId
-        _uiState.update { it.copy(currentFolderId = parent) }
+        _uiState.update {
+            it.copy(
+                currentFolderId = parent,
+                isGlobalFilterScope = false
+            )
+        }
         recomputeVisibleState()
         return true
     }
@@ -1603,6 +1801,40 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         currentFileName = currentFileName
     )
 
+    fun toggleFavorite(itemId: String) {
+        val keyCopy = session.keyCopy() ?: return
+        val vaultId = activeVaultId
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                try {
+                    runCatching { repository.toggleFavorite(keyCopy, itemId, vaultId) }
+                } finally {
+                    Arrays.fill(keyCopy, 0.toByte())
+                }
+            }
+            res.onSuccess { updated ->
+                rawIndex = updated
+                val refreshedItem = updated.items.firstOrNull { it.id == itemId }
+                if (refreshedItem != null) {
+                    playerController.updateActiveItemMetadata(refreshedItem)
+                    _uiState.update { state ->
+                        state.copy(
+                            activeVideoItem = state.activeVideoItem?.let { if (it.id == itemId) refreshedItem else it },
+                            activeImageItem = state.activeImageItem?.let { if (it.id == itemId) refreshedItem else it },
+                            activePdfItem = state.activePdfItem?.let { if (it.id == itemId) refreshedItem else it },
+                            activeDocumentItem = state.activeDocumentItem?.let { if (it.id == itemId) refreshedItem else it },
+                            activeVideoList = state.activeVideoList.map { if (it.id == itemId) refreshedItem else it },
+                            activeImageList = state.activeImageList.map { if (it.id == itemId) refreshedItem else it }
+                        )
+                    }
+                }
+                recomputeVisibleState()
+            }.onFailure { err ->
+                _uiState.update { it.copy(statusMessage = err.message ?: str(R.string.msg_file_rename_error)) }
+            }
+        }
+    }
+
     fun renameItem(itemId: String, newName: String) {
         val keyCopy = session.keyCopy() ?: return
         val vaultId = activeVaultId
@@ -1724,15 +1956,23 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeDocumentViewer() {
+        currentDocScrollIndex = 0
+        currentDocSheetIndex = 0
         _uiState.update {
             it.copy(
                 activeDocumentItem = null,
-                activeParsedDocument = null
+                activeParsedDocument = null,
+                initialDocScrollIndex = 0,
+                initialDocSheetIndex = 0
             )
         }
     }
 
-    private fun openDocumentInMemory(item: VaultItem) {
+    private fun openDocumentInMemory(
+        item: VaultItem,
+        initialScrollIndex: Int = 0,
+        initialSheetIndex: Int = 0
+    ) {
         if (item.sizeBytes > MAX_IN_MEMORY_DOCUMENT_BYTES) {
             _uiState.update {
                 it.copy(
@@ -1760,13 +2000,17 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (epoch != sessionEpoch.get()) return@launch
             res.onSuccess { parsed ->
+                currentDocScrollIndex = initialScrollIndex.coerceAtLeast(0)
+                currentDocSheetIndex = initialSheetIndex.coerceAtLeast(0)
                 _uiState.update {
                     it.copy(
                         isBusy = false,
                         activePdfItem = null,
                         activeVideoItem = null,
                         activeDocumentItem = item,
-                        activeParsedDocument = parsed
+                        activeParsedDocument = parsed,
+                        initialDocScrollIndex = currentDocScrollIndex,
+                        initialDocSheetIndex = currentDocSheetIndex
                     )
                 }
             }.onFailure { err ->
@@ -1789,7 +2033,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closePdfViewer() {
-        _uiState.update { it.copy(activePdfItem = null) }
+        currentPdfPageIndex = 0
+        _uiState.update { it.copy(activePdfItem = null, initialPdfPageIndex = 0) }
     }
 
     fun navigateVideoTo(index: Int) {
@@ -1809,6 +2054,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun closeImageViewer() {
         wipeActiveImageBytes()
+        clearPreloadedImages()
         _uiState.update {
             it.copy(
                 activeImageItem = null,
@@ -1819,6 +2065,67 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun clearPreloadedImages() {
+        preloadJob?.cancel()
+        preloadJob = null
+        val activeRef = _uiState.value.activeImageBytes
+        for (bytes in preloadedImages.values) {
+            if (bytes !== activeRef) {
+                Arrays.fill(bytes, 0.toByte())
+            }
+        }
+        preloadedImages.clear()
+    }
+
+    private fun scheduleNeighborImagePreload() {
+        val gallery = _uiState.value.activeImageList
+        val idx = _uiState.value.activeImageIndex
+        if (gallery.size <= 1 || idx !in gallery.indices) return
+        val keepIds = linkedSetOf<String>()
+        if (idx - 1 in gallery.indices) keepIds += gallery[idx - 1].id
+        keepIds += gallery[idx].id
+        if (idx + 1 in gallery.indices) keepIds += gallery[idx + 1].id
+
+        val activeRef = _uiState.value.activeImageBytes
+        val iterator = preloadedImages.entries.iterator()
+        while (iterator.hasNext()) {
+            val (id, bytes) = iterator.next()
+            if (id !in keepIds) {
+                if (bytes !== activeRef) Arrays.fill(bytes, 0.toByte())
+                iterator.remove()
+            }
+        }
+
+        val toLoad = listOfNotNull(
+            gallery.getOrNull(idx + 1),
+            gallery.getOrNull(idx - 1)
+        ).filter { it.id !in preloadedImages && it.sizeBytes <= MAX_IN_MEMORY_IMAGE_BYTES }
+        if (toLoad.isEmpty()) return
+
+        preloadJob?.cancel()
+        val epoch = sessionEpoch.get()
+        preloadJob = viewModelScope.launch(Dispatchers.IO) {
+            for (neighbor in toLoad) {
+                if (epoch != sessionEpoch.get()) return@launch
+                val keyCopy = session.keyCopy() ?: return@launch
+                val bytes = try {
+                    runCatching { repository.decryptItemToMemory(keyCopy, neighbor) }.getOrNull()
+                } finally {
+                    Arrays.fill(keyCopy, 0.toByte())
+                }
+                if (bytes != null) {
+                    withContext(Dispatchers.Main) {
+                        if (epoch == sessionEpoch.get() && _uiState.value.activeImageItem != null) {
+                            preloadedImages[neighbor.id] = bytes
+                        } else {
+                            Arrays.fill(bytes, 0.toByte())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun openImageInMemory(item: VaultItem) {
         if (item.sizeBytes > MAX_IN_MEMORY_IMAGE_BYTES) {
             _uiState.update {
@@ -1826,6 +2133,18 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = str(R.string.msg_image_too_large, formatFileSize(item.sizeBytes))
                 )
             }
+            return
+        }
+        val cached = preloadedImages[item.id]
+        if (cached != null) {
+            _uiState.update {
+                it.copy(
+                    isBusy = false,
+                    activeImageItem = item,
+                    activeImageBytes = cached
+                )
+            }
+            scheduleNeighborImagePreload()
             return
         }
         val keyCopy = session.keyCopy() ?: return
@@ -1844,7 +2163,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             res.onSuccess { bytes ->
-                wipeActiveImageBytes()
+                preloadedImages[item.id] = bytes
                 _uiState.update {
                     it.copy(
                         isBusy = false,
@@ -1852,6 +2171,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                         activeImageBytes = bytes
                     )
                 }
+                scheduleNeighborImagePreload()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(isBusy = false, statusMessage = str(R.string.msg_image_open_error, err.message ?: ""))
@@ -1862,6 +2182,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val SYSTEM_PROMPT_GRACE_MS = 60_000L
+        private const val RESUME_TTL_MS = 120_000L
         private const val MAX_IN_MEMORY_IMAGE_BYTES = 64L * 1024L * 1024L
         private const val MAX_IN_MEMORY_DOCUMENT_BYTES = 32L * 1024L * 1024L
     }
@@ -1871,6 +2192,25 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         isPrimary: Boolean,
         mvk: ByteArray
     ) {
+        val checkpointToCheck = sealedResumeCheckpoint
+        sealedResumeCheckpoint = null
+        resumeReaperJob?.cancel()
+        resumeReaperJob = null
+        val resumePayload = if (checkpointToCheck != null) {
+            try {
+                ResumeCheckpointCrypto.unseal(
+                    sealed = checkpointToCheck,
+                    masterKey = mvk,
+                    vaultId = vaultId,
+                    nowElapsedMs = SystemClock.elapsedRealtime()
+                )
+            } finally {
+                ResumeCheckpointCrypto.wipe(checkpointToCheck)
+            }
+        } else {
+            null
+        }
+
         val res = withContext(Dispatchers.IO) {
             try {
                 session.unlock(mvk)
@@ -1882,6 +2222,13 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         res.onSuccess { index ->
             activeVaultId = vaultId
             rawIndex = index
+            val validFolderId = resumePayload?.folderId?.takeIf { fid -> index.folders.any { it.id == fid } }
+            val validFilter = resumePayload?.filterName?.let { fname ->
+                runCatching { MediaFilter.valueOf(fname) }.getOrDefault(MediaFilter.ALL)
+            } ?: MediaFilter.ALL
+            val validScope = if (validFolderId != null) resumePayload?.isGlobalFilterScope ?: false else false
+            currentHomeScrollIndex = resumePayload?.homeScrollIndex ?: 0
+
             _uiState.update {
                 it.copy(
                     authState = VaultAuthState.UNLOCKED,
@@ -1889,12 +2236,68 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
                     isBusy = false,
                     authError = null,
                     isBiometricEnabled = keyManager.isBiometricEnabled(),
-                    currentFolderId = null,
-                    selectedFilter = MediaFilter.ALL,
-                    searchQuery = ""
+                    currentFolderId = validFolderId,
+                    selectedFilter = validFilter,
+                    isGlobalFilterScope = validScope,
+                    searchQuery = "",
+                    pendingHomeScrollIndex = resumePayload?.homeScrollIndex?.takeIf { idx -> idx > 0 }
                 )
             }
             recomputeVisibleState()
+
+            if (resumePayload != null && resumePayload.itemId != null && pendingSharedUris.isEmpty()) {
+                val targetItem = index.items.firstOrNull { it.id == resumePayload.itemId }
+                if (targetItem != null) {
+                    when (resumePayload.viewerKind) {
+                        "VIDEO" -> if (targetItem.mediaType == VaultMediaType.VIDEO) {
+                            val playlist = _uiState.value.visibleItems.filter { it.mediaType == VaultMediaType.VIDEO }
+                                .ifEmpty { listOf(targetItem) }
+                            val idx = playlist.indexOfFirst { it.id == targetItem.id }.coerceAtLeast(0)
+                            _uiState.update {
+                                it.copy(
+                                    activeVideoItem = targetItem,
+                                    activeVideoList = playlist,
+                                    activeVideoIndex = idx
+                                )
+                            }
+                            playerController.playItem(
+                                item = targetItem,
+                                startPositionMs = resumePayload.videoPositionMs,
+                                autoPlay = false
+                            )
+                        }
+                        "IMAGE" -> if (targetItem.mediaType == VaultMediaType.IMAGE) {
+                            val gallery = _uiState.value.visibleItems.filter { it.mediaType == VaultMediaType.IMAGE }
+                                .ifEmpty { listOf(targetItem) }
+                            val idx = gallery.indexOfFirst { it.id == targetItem.id }.coerceAtLeast(0)
+                            _uiState.update {
+                                it.copy(activeImageList = gallery, activeImageIndex = idx)
+                            }
+                            openImageInMemory(targetItem)
+                        }
+                        "PDF" -> if (DocumentParser.detectKind(targetItem) == DocumentKind.PDF) {
+                            currentPdfPageIndex = resumePayload.pdfPageIndex.coerceAtLeast(0)
+                            _uiState.update {
+                                it.copy(
+                                    activePdfItem = targetItem,
+                                    initialPdfPageIndex = currentPdfPageIndex
+                                )
+                            }
+                        }
+                        "DOC" -> {
+                            val kind = DocumentParser.detectKind(targetItem)
+                            if (kind == DocumentKind.TEXT || kind == DocumentKind.DOCX || kind == DocumentKind.XLSX) {
+                                openDocumentInMemory(
+                                    item = targetItem,
+                                    initialScrollIndex = resumePayload.docScrollIndex,
+                                    initialSheetIndex = resumePayload.docSheetIndex
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (pendingSharedUris.isNotEmpty()) {
                 val toImport = pendingSharedUris
                 pendingSharedUris = emptyList()
@@ -1918,7 +2321,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         val filter = current.selectedFilter
         val query = current.searchQuery.trim().lowercase()
         val isSearching = query.isNotEmpty()
-        val isGlobalFilter = filter != MediaFilter.ALL || isSearching
+        val isFilteringOrSearching = filter != MediaFilter.ALL || isSearching
+        val effectiveGlobalScope = currentFolderId == null || current.isGlobalFilterScope
 
         val folderMap = rawIndex.folders.associateBy { it.id }
         val breadcrumbs = mutableListOf<VaultFolder>()
@@ -1930,33 +2334,62 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             cursorId = folder.parentId
         }
 
-        val visibleFolders = if (isGlobalFilter) {
-            rawIndex.folders
-                .filter { isSearching && it.name.lowercase().contains(query) }
-                .sortedBy { it.name.lowercase() }
+        val subtreeIds = if (currentFolderId != null) {
+            VaultOrganizer.collectSubtreeFolderIds(rawIndex.folders, currentFolderId)
+        } else {
+            null
+        }
+
+        val scopeItems = if (!effectiveGlobalScope && subtreeIds != null) {
+            rawIndex.items.filter { it.folderId in subtreeIds }
+        } else {
+            rawIndex.items
+        }
+
+        val visibleFolders = if (isFilteringOrSearching) {
+            if (!isSearching) {
+                emptyList()
+            } else if (!effectiveGlobalScope && subtreeIds != null) {
+                rawIndex.folders
+                    .filter { it.id in subtreeIds && it.id != currentFolderId && it.name.lowercase().contains(query) }
+                    .sortedBy { it.name.lowercase() }
+            } else {
+                rawIndex.folders
+                    .filter { it.name.lowercase().contains(query) }
+                    .sortedBy { it.name.lowercase() }
+            }
         } else {
             rawIndex.folders
                 .filter { it.parentId == currentFolderId }
                 .sortedBy { it.name.lowercase() }
         }
 
-        val folderCounts = rawIndex.folders.associate { folder ->
-            val subCount = rawIndex.folders.count { it.parentId == folder.id }
-            val itemCount = rawIndex.items.count { it.folderId == folder.id }
-            folder.id to (subCount + itemCount)
-        }
+        val folderStats = VaultOrganizer.computeRecursiveFolderStats(rawIndex.folders, rawIndex.items)
+        val folderCounts = folderStats.mapValues { it.value.directChildCount }
+        val folderSizes = folderStats.mapValues { it.value.recursiveBytes }
+        val folderTree = VaultOrganizer.buildHierarchicalFolderTree(rawIndex.folders)
 
-        val filteredItems = rawIndex.items
-            .filter { item ->
-                val matchesFolder = isGlobalFilter || item.folderId == currentFolderId
-                val matchesFilter = filter.matches(item.mediaType)
-                val matchesQuery = !isSearching || item.name.lowercase().contains(query)
-                matchesFolder && matchesFilter && matchesQuery
+        val filteredItems = if (isFilteringOrSearching) {
+            scopeItems.filter { item ->
+                filter.matches(item) && (!isSearching || item.name.lowercase().contains(query))
             }
+        } else {
+            rawIndex.items.filter { it.folderId == currentFolderId }
+        }
         val visibleItems = VaultOrganizer.sortItems(filteredItems, current.sortOrder)
 
+        val relativeBaseFolderId = if (effectiveGlobalScope) null else currentFolderId
+        val relativeFolderPaths = if (isFilteringOrSearching) {
+            visibleItems.mapNotNull { item ->
+                VaultOrganizer.buildRelativeFolderPath(rawIndex.folders, item.folderId, relativeBaseFolderId)
+                    ?.let { rel -> item.id to rel }
+            }.toMap()
+        } else {
+            emptyMap()
+        }
+
         val categoryCounts = MediaFilter.entries.associateWith { f ->
-            rawIndex.items.count { f.matches(it.mediaType) }
+            scopeItems.count { f.matches(it) }
         }
 
         val storageBytes = repository.calculateVaultStorageBytes(rawIndex)
@@ -1965,8 +2398,11 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 breadcrumbs = breadcrumbs,
                 allFolders = rawIndex.folders.sortedBy { f -> f.name.lowercase() },
+                folderTree = folderTree,
                 visibleFolders = visibleFolders,
                 folderCounts = folderCounts,
+                folderSizes = folderSizes,
+                relativeFolderPaths = relativeFolderPaths,
                 visibleItems = visibleItems,
                 categoryCounts = categoryCounts,
                 totalStorageBytes = storageBytes,
@@ -1982,6 +2418,8 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        clearSealedResumeCheckpoint()
+        clearPreloadedImages()
         endBackgroundTransfer()
         wipeActiveImageBytes()
         playerController.release()

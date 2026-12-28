@@ -1,7 +1,10 @@
 package com.localvault.pangolock.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
@@ -52,6 +55,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -59,12 +63,21 @@ import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -72,10 +85,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,16 +101,25 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -420,6 +444,110 @@ fun AudioPlayerSheet(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @SuppressLint("ClickableViewAccessibility", "InflateParams")
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+@Composable
+internal fun FileInfoDialog(
+    item: VaultItem,
+    folderPath: String,
+    resolution: String? = null,
+    onDismiss: () -> Unit
+) {
+    val dateText = remember(item.createdAt) {
+        runCatching { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.createdAt)) }
+            .getOrDefault("-")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = VaultColors.SurfaceElevated,
+        title = {
+            HardenDialogWindow()
+            Text(stringResource(R.string.info_dialog_title), color = VaultColors.TextPrimary)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                InfoRow(stringResource(R.string.info_name), item.name)
+                InfoRow(stringResource(R.string.info_folder), folderPath)
+                InfoRow(stringResource(R.string.info_type), item.mimeType)
+                InfoRow(stringResource(R.string.info_size), formatFileSize(item.sizeBytes))
+                item.durationMs?.takeIf { it > 0L }?.let {
+                    InfoRow(stringResource(R.string.info_duration), formatDuration(it))
+                }
+                if (!resolution.isNullOrBlank()) {
+                    InfoRow(stringResource(R.string.info_resolution), resolution)
+                }
+                InfoRow(stringResource(R.string.info_added), dateText)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_ok), color = VaultColors.Primary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = VaultColors.TextSecondary)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = VaultColors.TextPrimary,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+internal fun ConfirmViewerDeleteDialog(
+    itemName: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = VaultColors.SurfaceElevated,
+        title = {
+            HardenDialogWindow()
+            Text(stringResource(R.string.home_delete_file), color = VaultColors.TextPrimary)
+        },
+        text = {
+            Text(stringResource(R.string.home_delete_file_msg, itemName), color = VaultColors.TextSecondary)
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.common_delete), color = VaultColors.Danger)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel), color = VaultColors.TextSecondary)
+            }
+        }
+    )
+}
+
+private val PDF_NIGHT_COLOR_FILTER = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            -0.86f, 0f, 0f, 0f, 232f,
+            0f, -0.86f, 0f, 0f, 232f,
+            0f, 0f, -0.86f, 0f, 232f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
 @Composable
 fun VideoPlayerDialog(
     item: VaultItem,
@@ -427,12 +555,23 @@ fun VideoPlayerDialog(
     playbackState: PlaybackUiState,
     items: List<VaultItem>,
     currentIndex: Int,
+    folderPath: String,
     onNavigate: (Int) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekBy: (Long) -> Unit,
+    onSetPlaybackSpeed: (Float) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
+    val hostActivity = LocalContext.current.findActivity()
+    var isLandscapeLocked by remember { mutableStateOf(false) }
+    var isTouchLocked by remember { mutableStateOf(false) }
+    var showUnlockPill by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
     var controlsVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
     var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
@@ -452,13 +591,32 @@ fun VideoPlayerDialog(
 
     val latestIndex by rememberUpdatedState(currentIndex)
     val latestCount by rememberUpdatedState(items.size)
+    val latestTouchLocked by rememberUpdatedState(isTouchLocked)
     val latestOnNavigate by rememberUpdatedState(onNavigate)
     val latestOnSeekBy by rememberUpdatedState(onSeekBy)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
 
+    // Keep screen awake strictly while video is actively playing; clear on pause/end/dispose.
+    LaunchedEffect(playbackState.isPlaying, playerViewRef) {
+        playerViewRef?.keepScreenOn = playbackState.isPlaying
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            playerViewRef?.keepScreenOn = false
+            hostActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(showUnlockPill) {
+        if (showUnlockPill) {
+            delay(2_600L)
+            showUnlockPill = false
+        }
+    }
+
     // Auto-hide minimal overlay after 3.5s while playing.
-    LaunchedEffect(controlsVisible, playbackState.isPlaying, interactionTick, isScrubbing) {
-        if (controlsVisible && playbackState.isPlaying && !isScrubbing) {
+    LaunchedEffect(controlsVisible, playbackState.isPlaying, interactionTick, isScrubbing, isTouchLocked) {
+        if (controlsVisible && playbackState.isPlaying && !isScrubbing && !isTouchLocked) {
             delay(3_500L)
             controlsVisible = false
         }
@@ -576,12 +734,20 @@ fun VideoPlayerDialog(
                             override fun onDown(e: MotionEvent): Boolean = true
 
                             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                                if (latestTouchLocked) {
+                                    showUnlockPill = true
+                                    return true
+                                }
                                 controlsVisible = !controlsVisible
                                 if (controlsVisible) interactionTick += 1
                                 return true
                             }
 
                             override fun onDoubleTap(e: MotionEvent): Boolean {
+                                if (latestTouchLocked) {
+                                    showUnlockPill = true
+                                    return true
+                                }
                                 val width = playerView.width.coerceAtLeast(1)
                                 when {
                                     e.x < width * 0.35f -> triggerSeekFeedback(-1)
@@ -597,6 +763,12 @@ fun VideoPlayerDialog(
                     )
 
                     playerView.setOnTouchListener { _, event ->
+                        if (latestTouchLocked) {
+                            if (event.actionMasked == MotionEvent.ACTION_UP) {
+                                showUnlockPill = true
+                            }
+                            return@setOnTouchListener true
+                        }
                         // Keep local scale synchronized after video switch or reset pill click.
                         if (zoomScale == 1f && currentScale > 1f) {
                             currentScale = 1f
@@ -768,7 +940,7 @@ fun VideoPlayerDialog(
 
             // Minimal Compose Overlay: top bar + soft left/right -10s/+10s fade zones + center Play/Pause + clean bottom slider.
             AnimatedVisibility(
-                visible = controlsVisible,
+                visible = controlsVisible && !isTouchLocked,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()
@@ -925,13 +1097,30 @@ fun VideoPlayerDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                         }
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                imageVector = if (item.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                contentDescription = stringResource(if (item.isFavorite) R.string.fav_remove else R.string.fav_add),
+                                tint = if (item.isFavorite) Color(0xFFFBBF24) else Color.White
+                            )
+                        }
                         IconButton(onClick = {
                             interactionTick += 1
-                            isFillMode = !isFillMode
+                            showInfoDialog = true
                         }) {
                             Icon(
-                                imageVector = if (isFillMode) Icons.Outlined.AspectRatio else Icons.Outlined.CropFree,
-                                contentDescription = stringResource(if (isFillMode) R.string.player_fit else R.string.player_fill),
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = stringResource(R.string.info_dialog_title),
+                                tint = Color.White
+                            )
+                        }
+                        IconButton(onClick = {
+                            interactionTick += 1
+                            showDeleteDialog = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.common_delete),
                                 tint = Color.White
                             )
                         }
@@ -973,6 +1162,7 @@ fun VideoPlayerDialog(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
@@ -980,6 +1170,83 @@ fun VideoPlayerDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+                                val speedLabel = if (playbackState.playbackSpeed % 1f == 0f) {
+                                    "${playbackState.playbackSpeed.toInt()}×"
+                                } else {
+                                    "${playbackState.playbackSpeed}×"
+                                }
+                                Text(
+                                    text = speedLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (playbackState.playbackSpeed != 1f) VaultColors.OnPrimary else Color.White,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (playbackState.playbackSpeed != 1f) VaultColors.Primary
+                                            else Color.White.copy(alpha = 0.16f)
+                                        )
+                                        .clickable {
+                                            interactionTick += 1
+                                            val curIdx = speeds.indexOfFirst { abs(it - playbackState.playbackSpeed) < 0.05f }
+                                            val next = speeds[(curIdx + 1) % speeds.size]
+                                            onSetPlaybackSpeed(next)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        interactionTick += 1
+                                        isFillMode = !isFillMode
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFillMode) Icons.Outlined.AspectRatio else Icons.Outlined.CropFree,
+                                        contentDescription = stringResource(if (isFillMode) R.string.player_fit else R.string.player_fill),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        interactionTick += 1
+                                        isLandscapeLocked = !isLandscapeLocked
+                                        hostActivity?.requestedOrientation = if (isLandscapeLocked) {
+                                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                        } else {
+                                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.ScreenRotation,
+                                        contentDescription = stringResource(R.string.player_rotate),
+                                        tint = if (isLandscapeLocked) VaultColors.Primary else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        isTouchLocked = true
+                                        controlsVisible = false
+                                        showUnlockPill = true
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = stringResource(R.string.player_touch_lock),
+                                        tint = Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = formatDuration(playbackState.durationMs),
                                 style = MaterialTheme.typography.bodySmall,
@@ -987,6 +1254,44 @@ fun VideoPlayerDialog(
                             )
                         }
                     }
+                }
+            }
+
+            // Floating unlock pill when screen touch-lock is active.
+            AnimatedVisibility(
+                visible = isTouchLocked && showUnlockPill,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 18.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.78f))
+                        .border(1.dp, VaultColors.Primary.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                        .clickable {
+                            isTouchLocked = false
+                            showUnlockPill = false
+                            controlsVisible = true
+                            interactionTick += 1
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.LockOpen,
+                        contentDescription = stringResource(R.string.player_touch_unlock),
+                        tint = VaultColors.Primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.player_touch_unlock),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White
+                    )
                 }
             }
 
@@ -1005,6 +1310,20 @@ fun VideoPlayerDialog(
             }
         }
     }
+
+    if (showInfoDialog) {
+        FileInfoDialog(item = item, folderPath = folderPath, onDismiss = { showInfoDialog = false })
+    }
+    if (showDeleteDialog) {
+        ConfirmViewerDeleteDialog(
+            itemName = item.name,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = {
+                showDeleteDialog = false
+                onDelete()
+            }
+        )
+    }
 }
 
 @Composable
@@ -1013,13 +1332,18 @@ fun ImageViewerDialog(
     imageBytes: ByteArray,
     items: List<VaultItem>,
     currentIndex: Int,
+    folderPath: String,
     onNavigate: (Int) -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
     val bitmap = remember(imageBytes) {
         BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
     }
     val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     var scale by remember(imageBytes) { mutableFloatStateOf(1f) }
     var offset by remember(imageBytes) { mutableStateOf(Offset.Zero) }
@@ -1384,12 +1708,59 @@ fun ImageViewerDialog(
                                     }
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        IconButton(onClick = onToggleFavorite) {
+                            Icon(
+                                imageVector = if (item.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                contentDescription = stringResource(if (item.isFavorite) R.string.fav_remove else R.string.fav_add),
+                                tint = if (item.isFavorite) Color(0xFFFBBF24) else Color.White
+                            )
+                        }
+                        IconButton(onClick = {
+                            interactionTick += 1
+                            showInfoDialog = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = stringResource(R.string.info_dialog_title),
+                                tint = Color.White
+                            )
+                        }
+                        IconButton(onClick = {
+                            interactionTick += 1
+                            showDeleteDialog = true
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.common_delete),
+                                tint = Color.White
+                            )
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showInfoDialog) {
+        val resolution = bitmap?.let { "${it.width} × ${it.height}" }
+        FileInfoDialog(
+            item = item,
+            folderPath = folderPath,
+            resolution = resolution,
+            onDismiss = { showInfoDialog = false }
+        )
+    }
+    if (showDeleteDialog) {
+        ConfirmViewerDeleteDialog(
+            itemName = item.name,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = {
+                showDeleteDialog = false
+                onDelete()
+            }
+        )
     }
 }
 
@@ -1423,6 +1794,13 @@ fun PdfViewerDialog(
     item: VaultItem,
     blobFile: File,
     masterKeyCopy: ByteArray,
+    initialPageIndex: Int = 0,
+    fastScrollOnLeft: Boolean = false,
+    readingKeepScreenSeconds: Int = 0,
+    folderPath: String = "Home",
+    onPageChanged: (Int) -> Unit = {},
+    onToggleFavorite: () -> Unit = {},
+    onDelete: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1432,6 +1810,18 @@ fun PdfViewerDialog(
     var zoomScale by remember(item.id) { mutableFloatStateOf(1f) }
     var panOffset by remember(item.id) { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var nightMode by remember { mutableStateOf(false) }
+    var showJumpDialog by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var interactionTick by remember { mutableIntStateOf(0) }
+    var restoredInitialPage by remember(item.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    InactivityKeepScreenOn(
+        timeoutSeconds = readingKeepScreenSeconds,
+        interactionTick = interactionTick
+    )
 
     fun clampPdfOffset(candidate: Offset, targetScale: Float, size: IntSize): Offset {
         if (targetScale <= 1.001f || size.width == 0 || size.height == 0) return Offset.Zero
@@ -1524,6 +1914,23 @@ fun PdfViewerDialog(
         derivedStateOf { listState.firstVisibleItemIndex + 1 }
     }
 
+    LaunchedEffect(pdfSession) {
+        val active = pdfSession ?: return@LaunchedEffect
+        if (!restoredInitialPage && initialPageIndex > 0 && active.pageCount > 0) {
+            restoredInitialPage = true
+            listState.scrollToItem(initialPageIndex.coerceIn(0, active.pageCount - 1))
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { idx ->
+                interactionTick += 1
+                onPageChanged(idx)
+            }
+    }
+
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(
@@ -1564,61 +1971,60 @@ fun PdfViewerDialog(
                     )
                     val total = pdfSession?.pageCount ?: 0
                     val subtitle = if (total > 0) {
-                        stringResource(R.string.player_pdf_page_counter, currentPageNumber, total)
+                        val pct = ((currentPageNumber.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(1, 100)
+                        "${stringResource(R.string.player_pdf_page_counter, currentPageNumber, total)} ($pct%)"
                     } else {
                         stringResource(R.string.player_pdf_opening)
                     }
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = VaultColors.TextSecondary
+                        color = if (total > 0) VaultColors.Primary else VaultColors.TextSecondary,
+                        modifier = if (total > 1) {
+                            Modifier.clickable {
+                                interactionTick += 1
+                                showJumpDialog = true
+                            }
+                        } else Modifier
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "−",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (zoomScale > 1.05f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = zoomScale > 1.05f) {
-                                val next = (zoomScale - 0.5f).coerceAtLeast(1f)
-                                zoomScale = next
-                                panOffset = clampPdfOffset(panOffset, next, containerSize)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                    Text(
-                        text = String.format(Locale.getDefault(), "%.1f×", zoomScale),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (zoomScale > 1.05f) VaultColors.OnPrimary else VaultColors.TextPrimary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (zoomScale > 1.05f) VaultColors.Primary else VaultColors.SurfaceElevated)
-                            .clickable {
-                                zoomScale = 1f
-                                panOffset = Offset.Zero
-                            }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                    Text(
-                        text = "+",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (zoomScale < 2.95f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = zoomScale < 2.95f) {
-                                val next = (zoomScale + 0.5f).coerceAtMost(3f)
-                                zoomScale = next
-                                panOffset = clampPdfOffset(panOffset, next, containerSize)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                IconButton(onClick = {
+                    interactionTick += 1
+                    nightMode = !nightMode
+                }) {
+                    Icon(
+                        imageVector = if (nightMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = stringResource(R.string.pdf_night_mode),
+                        tint = if (nightMode) VaultColors.Primary else VaultColors.TextPrimary
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (item.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                        contentDescription = stringResource(if (item.isFavorite) R.string.fav_remove else R.string.fav_add),
+                        tint = if (item.isFavorite) Color(0xFFFBBF24) else VaultColors.TextPrimary
+                    )
+                }
+                IconButton(onClick = {
+                    interactionTick += 1
+                    showInfoDialog = true
+                }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = stringResource(R.string.info_dialog_title),
+                        tint = VaultColors.TextPrimary
+                    )
+                }
+                IconButton(onClick = {
+                    interactionTick += 1
+                    showDeleteDialog = true
+                }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = stringResource(R.string.common_delete),
+                        tint = VaultColors.TextPrimary
+                    )
+                }
             }
 
             Box(
@@ -1680,20 +2086,148 @@ fun PdfViewerDialog(
                                 }
                         ) {
                             items(activeSession.pageCount, key = { it }) { pageIndex ->
-                                PdfPageCard(session = activeSession, pageIndex = pageIndex)
+                                PdfPageCard(
+                                    session = activeSession,
+                                    pageIndex = pageIndex,
+                                    nightMode = nightMode
+                                )
                             }
+                        }
+                        if (zoomScale <= 1.05f) {
+                            VaultFastScroller(
+                                listState = listState,
+                                totalItemCount = activeSession.pageCount,
+                                onLeft = fastScrollOnLeft,
+                                minItemsToShow = 4,
+                                contextLabelProvider = { idx ->
+                                    "${idx + 1} / ${activeSession.pageCount}"
+                                }
+                            )
+                        }
+                        // Compact zoom pill floating bottom-start/end away from fast scroller
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .align(if (fastScrollOnLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                                .padding(14.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(VaultColors.SurfaceElevated.copy(alpha = 0.9f))
+                                .border(1.dp, VaultColors.Border, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "−",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (zoomScale > 1.05f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = zoomScale > 1.05f) {
+                                        interactionTick += 1
+                                        val next = (zoomScale - 0.5f).coerceAtLeast(1f)
+                                        zoomScale = next
+                                        panOffset = clampPdfOffset(panOffset, next, containerSize)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                text = String.format(Locale.getDefault(), "%.1f×", zoomScale),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (zoomScale > 1.05f) VaultColors.Primary else VaultColors.TextPrimary,
+                                modifier = Modifier
+                                    .clickable {
+                                        interactionTick += 1
+                                        zoomScale = 1f
+                                        panOffset = Offset.Zero
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                            Text(
+                                text = "+",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (zoomScale < 2.95f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = zoomScale < 2.95f) {
+                                        interactionTick += 1
+                                        val next = (zoomScale + 0.5f).coerceAtMost(3f)
+                                        zoomScale = next
+                                        panOffset = clampPdfOffset(panOffset, next, containerSize)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
             }
         }
     }
+
+    if (showJumpDialog && pdfSession != null) {
+        val total = pdfSession!!.pageCount
+        var input by remember { mutableStateOf(currentPageNumber.toString()) }
+        AlertDialog(
+            onDismissRequest = { showJumpDialog = false },
+            containerColor = VaultColors.SurfaceElevated,
+            title = {
+                HardenDialogWindow()
+                Text(stringResource(R.string.pdf_jump_title), color = VaultColors.TextPrimary)
+            },
+            text = {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = { ch -> input = ch.filter { it.isDigit() } },
+                    label = { Text(stringResource(R.string.pdf_jump_hint, total)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = vaultTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val pageNum = input.toIntOrNull()?.coerceIn(1, total)
+                    showJumpDialog = false
+                    if (pageNum != null) {
+                        scope.launch { listState.scrollToItem(pageNum - 1) }
+                    }
+                }) {
+                    Text(stringResource(R.string.common_ok), color = VaultColors.Primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpDialog = false }) {
+                    Text(stringResource(R.string.common_cancel), color = VaultColors.TextSecondary)
+                }
+            }
+        )
+    }
+    if (showInfoDialog) {
+        val pageExtra = pdfSession?.pageCount?.let { "$it pag." }
+        FileInfoDialog(
+            item = item,
+            folderPath = folderPath,
+            resolution = pageExtra,
+            onDismiss = { showInfoDialog = false }
+        )
+    }
+    if (showDeleteDialog) {
+        ConfirmViewerDeleteDialog(
+            itemName = item.name,
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = {
+                showDeleteDialog = false
+                onDelete()
+            }
+        )
+    }
 }
 
 @Composable
 private fun PdfPageCard(
     session: PdfSession,
-    pageIndex: Int
+    pageIndex: Int,
+    nightMode: Boolean
 ) {
     var pageBitmap by remember(session, pageIndex) { mutableStateOf<Bitmap?>(null) }
 
@@ -1723,10 +2257,11 @@ private fun PdfPageCard(
             bitmap = imageBitmap,
             contentDescription = stringResource(R.string.player_pdf_page_desc, pageIndex + 1),
             contentScale = ContentScale.FillWidth,
+            colorFilter = if (nightMode) PDF_NIGHT_COLOR_FILTER else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color.White)
+                .background(if (nightMode) Color(0xFF171717) else Color.White)
         )
     } else {
         Box(

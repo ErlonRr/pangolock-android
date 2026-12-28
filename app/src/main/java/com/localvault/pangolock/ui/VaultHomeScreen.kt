@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AudioFile
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
@@ -57,6 +59,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material3.AlertDialog
@@ -86,6 +90,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import com.localvault.pangolock.R
 import com.localvault.pangolock.data.DocumentKind
 import com.localvault.pangolock.data.DocumentParser
+import com.localvault.pangolock.data.FolderTreeNode
 import com.localvault.pangolock.data.MediaFilter
 import com.localvault.pangolock.data.TransferProgress
 import com.localvault.pangolock.data.VaultFolder
@@ -118,6 +128,7 @@ fun VaultHomeScreen(
     onNavigateUp: () -> Unit,
     onOpenFolder: (String?) -> Unit,
     onSelectFilter: (MediaFilter) -> Unit,
+    onSetGlobalFilterScope: (Boolean) -> Unit,
     onSelectSortOrder: (VaultSortOrder) -> Unit,
     onToggleViewMode: () -> Unit,
     onToggleSearch: () -> Unit,
@@ -131,6 +142,7 @@ fun VaultHomeScreen(
     onImportFiles: () -> Unit,
     onImportFolder: () -> Unit,
     onOpenItem: (VaultItem) -> Unit,
+    onToggleFavorite: (String) -> Unit,
     onRenameItem: (String, String) -> Unit,
     onExportItem: (VaultItem) -> Unit,
     onDeleteItem: (String) -> Unit,
@@ -140,6 +152,9 @@ fun VaultHomeScreen(
     onMoveItems: (Set<String>, String?) -> Unit,
     onDeleteSelectedItems: () -> Unit,
     onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
+    onScrollPositionChanged: (String?, Int, Int) -> Unit,
+    getSavedFolderScroll: (String?) -> Pair<Int, Int>,
+    onConsumePendingHomeScroll: () -> Unit,
     onCancelTransfer: () -> Unit,
     onExpandAudioPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -350,7 +365,8 @@ fun VaultHomeScreen(
                 )
             }
 
-            if (uiState.breadcrumbs.isNotEmpty() && uiState.selectedFilter == MediaFilter.ALL && uiState.searchQuery.isBlank()) {
+            // Breadcrumbs stay ALWAYS visible inside folders so users never lose spatial context.
+            if (uiState.breadcrumbs.isNotEmpty()) {
                 BreadcrumbRow(
                     breadcrumbs = uiState.breadcrumbs,
                     onOpenFolder = onOpenFolder
@@ -362,6 +378,50 @@ fun VaultHomeScreen(
                 counts = uiState.categoryCounts,
                 onSelectFilter = onSelectFilter
             )
+
+            val showScopeToggle = uiState.currentFolderId != null &&
+                (uiState.selectedFilter != MediaFilter.ALL || uiState.isSearchVisible)
+            if (showScopeToggle) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val folderSelected = !uiState.isGlobalFilterScope
+                    Text(
+                        text = stringResource(R.string.scope_this_folder),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (folderSelected) VaultColors.Primary else VaultColors.TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (folderSelected) VaultColors.PrimaryDark else VaultColors.Surface)
+                            .border(
+                                1.dp,
+                                if (folderSelected) VaultColors.Primary.copy(alpha = 0.6f) else VaultColors.Border,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { onSetGlobalFilterScope(false) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.scope_all_vault),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (!folderSelected) VaultColors.Primary else VaultColors.TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (!folderSelected) VaultColors.PrimaryDark else VaultColors.Surface)
+                            .border(
+                                1.dp,
+                                if (!folderSelected) VaultColors.Primary.copy(alpha = 0.6f) else VaultColors.Border,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable { onSetGlobalFilterScope(true) }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
 
             val showHero = uiState.currentFolderId == null &&
                 uiState.selectedFilter == MediaFilter.ALL &&
@@ -379,156 +439,262 @@ fun VaultHomeScreen(
                         .padding(24.dp)
                 )
             } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 6.dp,
-                        bottom = if (showAudioMiniPlayer) 96.dp else 88.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (showHero && !isSelectionMode) {
-                        item(key = "section_hero") {
-                            VaultHeroCard(
-                                storageBytes = uiState.totalStorageBytes,
-                                folderCount = uiState.totalFolderCount,
-                                itemCount = uiState.totalItemCount,
-                                onImportFolder = onImportFolder,
-                                onImportFiles = onImportFiles,
-                                onCreateFolder = { showCreateFolderDialog = true }
-                            )
-                        }
-                    }
+                val listState = rememberLazyListState()
+                val monthYearFmt = remember { SimpleDateFormat("MMM yyyy", Locale.getDefault()) }
+                val cols = when (uiState.viewMode) {
+                    1 -> 2
+                    2 -> 3
+                    else -> 1
+                }
+                val itemRowsCount = if (cols > 1) (uiState.visibleItems.size + cols - 1) / cols else uiState.visibleItems.size
+                val headerPrefixCount = (if (showHero && !isSelectionMode) 1 else 0) +
+                    (if (uiState.visibleFolders.isNotEmpty()) 1 + (uiState.visibleFolders.size + 1) / 2 else 0) +
+                    (if (uiState.visibleItems.isNotEmpty()) 1 else 0)
+                val totalListEntries = headerPrefixCount + itemRowsCount
 
-                    if (uiState.visibleFolders.isNotEmpty()) {
-                        item(key = "section_folders") {
-                            Text(
-                                text = stringResource(R.string.home_section_folders),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VaultColors.TextSecondary,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                            )
-                        }
-                        val folderRows = uiState.visibleFolders.chunked(2)
-                        items(folderRows, key = { row -> "row_${row.first().id}" }) { row ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                row.forEach { folder ->
-                                    FolderCard(
-                                        folder = folder,
-                                        entryCount = uiState.folderCounts[folder.id] ?: 0,
-                                        onClick = { onOpenFolder(folder.id) },
-                                        onExport = { folderToExport = folder },
-                                        onRename = { folderToRename = folder },
-                                        onDelete = { folderToDelete = folder },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                if (row.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
+                // Restore per-folder scroll position or post-unlock resume position.
+                LaunchedEffect(uiState.currentFolderId) {
+                    val pendingIdx = uiState.pendingHomeScrollIndex
+                    if (pendingIdx != null) {
+                        listState.scrollToItem(pendingIdx.coerceAtLeast(0))
+                        onConsumePendingHomeScroll()
+                    } else {
+                        val (savedIdx, savedOff) = getSavedFolderScroll(uiState.currentFolderId)
+                        listState.scrollToItem(savedIdx.coerceAtLeast(0), savedOff.coerceAtLeast(0))
                     }
+                }
 
-                    if (uiState.visibleItems.isNotEmpty()) {
-                        item(key = "section_files_header") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = if (uiState.selectedFilter == MediaFilter.ALL) {
-                                        "${stringResource(R.string.home_section_files)} (${uiState.visibleItems.size})"
-                                    } else {
-                                        "${uiState.selectedFilter.localizedLabel()} (${uiState.visibleItems.size})"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VaultColors.TextSecondary
+                LaunchedEffect(listState, uiState.currentFolderId) {
+                    snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                        .distinctUntilChanged()
+                        .collect { (idx, off) ->
+                            onScrollPositionChanged(uiState.currentFolderId, idx, off)
+                        }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = if (showAudioMiniPlayer) 96.dp else 88.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (uiState.viewMode == 2) 6.dp else 10.dp)
+                    ) {
+                        if (showHero && !isSelectionMode) {
+                            item(key = "section_hero") {
+                                VaultHeroCard(
+                                    storageBytes = uiState.totalStorageBytes,
+                                    folderCount = uiState.totalFolderCount,
+                                    itemCount = uiState.totalItemCount,
+                                    onImportFolder = onImportFolder,
+                                    onImportFiles = onImportFiles,
+                                    onCreateFolder = { showCreateFolderDialog = true }
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box {
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable { showSortMenu = true }
-                                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                                contentDescription = stringResource(R.string.sort_label),
-                                                tint = VaultColors.TextSecondary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                text = uiState.sortOrder.localizedLabel(),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = VaultColors.TextSecondary
-                                            )
-                                        }
-                                        DropdownMenu(
-                                            expanded = showSortMenu,
-                                            onDismissRequest = { showSortMenu = false },
-                                            containerColor = VaultColors.SurfaceElevated
-                                        ) {
-                                            VaultSortOrder.entries.forEach { order ->
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = order.localizedLabel(),
-                                                            color = if (order == uiState.sortOrder) {
-                                                                VaultColors.Primary
-                                                            } else {
-                                                                VaultColors.TextPrimary
-                                                            }
-                                                        )
-                                                    },
-                                                    trailingIcon = if (order == uiState.sortOrder) {
-                                                        { Icon(Icons.Outlined.Check, null, tint = VaultColors.Primary, modifier = Modifier.size(16.dp)) }
-                                                    } else null,
-                                                    onClick = {
-                                                        showSortMenu = false
-                                                        onSelectSortOrder(order)
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = onToggleViewMode,
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (uiState.isGridView) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
-                                            contentDescription = stringResource(if (uiState.isGridView) R.string.view_list else R.string.view_grid),
-                                            tint = VaultColors.Primary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
                             }
                         }
 
-                        if (uiState.isGridView) {
-                            val itemRows = uiState.visibleItems.chunked(2)
-                            items(itemRows, key = { row -> "grid_${row.first().id}" }) { row ->
+                        if (uiState.visibleFolders.isNotEmpty()) {
+                            item(key = "section_folders") {
+                                Text(
+                                    text = stringResource(R.string.home_section_folders),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VaultColors.TextSecondary,
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                                )
+                            }
+                            val folderRows = uiState.visibleFolders.chunked(2)
+                            items(folderRows, key = { row -> "row_${row.first().id}" }) { row ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    row.forEach { item ->
+                                    row.forEach { folder ->
+                                        FolderCard(
+                                            folder = folder,
+                                            entryCount = uiState.folderCounts[folder.id] ?: 0,
+                                            totalSizeBytes = uiState.folderSizes[folder.id] ?: 0L,
+                                            onClick = { onOpenFolder(folder.id) },
+                                            onExport = { folderToExport = folder },
+                                            onRename = { folderToRename = folder },
+                                            onDelete = { folderToDelete = folder },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (row.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+
+                        if (uiState.visibleItems.isNotEmpty()) {
+                            item(key = "section_files_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = if (uiState.selectedFilter == MediaFilter.ALL) {
+                                            "${stringResource(R.string.home_section_files)} (${uiState.visibleItems.size})"
+                                        } else {
+                                            "${uiState.selectedFilter.localizedLabel()} (${uiState.visibleItems.size})"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = VaultColors.TextSecondary
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box {
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .clickable { showSortMenu = true }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Outlined.Sort,
+                                                    contentDescription = stringResource(R.string.sort_label),
+                                                    tint = VaultColors.TextSecondary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = uiState.sortOrder.localizedLabel(),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = VaultColors.TextSecondary
+                                                )
+                                            }
+                                            DropdownMenu(
+                                                expanded = showSortMenu,
+                                                onDismissRequest = { showSortMenu = false },
+                                                containerColor = VaultColors.SurfaceElevated
+                                            ) {
+                                                VaultSortOrder.entries.forEach { order ->
+                                                    DropdownMenuItem(
+                                                        text = {
+                                                            Text(
+                                                                text = order.localizedLabel(),
+                                                                color = if (order == uiState.sortOrder) {
+                                                                    VaultColors.Primary
+                                                                } else {
+                                                                    VaultColors.TextPrimary
+                                                                }
+                                                            )
+                                                        },
+                                                        trailingIcon = if (order == uiState.sortOrder) {
+                                                            { Icon(Icons.Outlined.Check, null, tint = VaultColors.Primary, modifier = Modifier.size(16.dp)) }
+                                                        } else null,
+                                                        onClick = {
+                                                            showSortMenu = false
+                                                            onSelectSortOrder(order)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = onToggleViewMode,
+                                            modifier = Modifier.size(34.dp)
+                                        ) {
+                                            val viewIcon = when (uiState.viewMode) {
+                                                1 -> Icons.Outlined.Apps
+                                                2 -> Icons.AutoMirrored.Outlined.ViewList
+                                                else -> Icons.Outlined.GridView
+                                            }
+                                            val viewCd = when (uiState.viewMode) {
+                                                1 -> R.string.view_compact_grid
+                                                2 -> R.string.view_list
+                                                else -> R.string.view_grid
+                                            }
+                                            Icon(
+                                                imageVector = viewIcon,
+                                                contentDescription = stringResource(viewCd),
+                                                tint = VaultColors.Primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            when (uiState.viewMode) {
+                                2 -> {
+                                    val itemRows = uiState.visibleItems.chunked(3)
+                                    items(itemRows, key = { row -> "cgrid_${row.first().id}" }) { row ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            row.forEach { item ->
+                                                val isSelected = item.id in uiState.selectedItemIds
+                                                CompactGridItemCard(
+                                                    item = item,
+                                                    showThumbnails = uiState.showThumbnails,
+                                                    isSelectionMode = isSelectionMode,
+                                                    isSelected = isSelected,
+                                                    onLoadThumbnail = onLoadThumbnail,
+                                                    onClick = {
+                                                        if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
+                                                    },
+                                                    onLongClick = { onToggleItemSelection(item.id) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat(3 - row.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                                1 -> {
+                                    val itemRows = uiState.visibleItems.chunked(2)
+                                    items(itemRows, key = { row -> "grid_${row.first().id}" }) { row ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            row.forEach { item ->
+                                                val isSelected = item.id in uiState.selectedItemIds
+                                                FileGridCard(
+                                                    item = item,
+                                                    relativePath = uiState.relativeFolderPaths[item.id],
+                                                    showThumbnails = uiState.showThumbnails,
+                                                    isSelectionMode = isSelectionMode,
+                                                    isSelected = isSelected,
+                                                    isCurrentlyPlaying = playbackState.activeItem?.id == item.id && playbackState.isPlaying,
+                                                    onLoadThumbnail = onLoadThumbnail,
+                                                    onClick = {
+                                                        if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
+                                                    },
+                                                    onLongClick = { onToggleItemSelection(item.id) },
+                                                    onSelect = { onToggleItemSelection(item.id) },
+                                                    onToggleFavorite = { onToggleFavorite(item.id) },
+                                                    onMove = { moveTargetIds = setOf(item.id) },
+                                                    onExport = { itemToExport = item },
+                                                    onRename = { itemToRename = item },
+                                                    onDelete = { itemToDelete = item },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            if (row.size == 1) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    items(uiState.visibleItems, key = { it.id }) { item ->
                                         val isSelected = item.id in uiState.selectedItemIds
-                                        FileGridCard(
+                                        FileRowCard(
                                             item = item,
+                                            relativePath = uiState.relativeFolderPaths[item.id],
                                             showThumbnails = uiState.showThumbnails,
                                             isSelectionMode = isSelectionMode,
                                             isSelected = isSelected,
@@ -539,41 +705,35 @@ fun VaultHomeScreen(
                                             },
                                             onLongClick = { onToggleItemSelection(item.id) },
                                             onSelect = { onToggleItemSelection(item.id) },
+                                            onToggleFavorite = { onToggleFavorite(item.id) },
                                             onMove = { moveTargetIds = setOf(item.id) },
                                             onExport = { itemToExport = item },
                                             onRename = { itemToRename = item },
-                                            onDelete = { itemToDelete = item },
-                                            modifier = Modifier.weight(1f)
+                                            onDelete = { itemToDelete = item }
                                         )
-                                    }
-                                    if (row.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
-                        } else {
-                            items(uiState.visibleItems, key = { it.id }) { item ->
-                                val isSelected = item.id in uiState.selectedItemIds
-                                FileRowCard(
-                                    item = item,
-                                    showThumbnails = uiState.showThumbnails,
-                                    isSelectionMode = isSelectionMode,
-                                    isSelected = isSelected,
-                                    isCurrentlyPlaying = playbackState.activeItem?.id == item.id && playbackState.isPlaying,
-                                    onLoadThumbnail = onLoadThumbnail,
-                                    onClick = {
-                                        if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
-                                    },
-                                    onLongClick = { onToggleItemSelection(item.id) },
-                                    onSelect = { onToggleItemSelection(item.id) },
-                                    onMove = { moveTargetIds = setOf(item.id) },
-                                    onExport = { itemToExport = item },
-                                    onRename = { itemToRename = item },
-                                    onDelete = { itemToDelete = item }
-                                )
-                            }
                         }
                     }
+
+                    VaultFastScroller(
+                        listState = listState,
+                        totalItemCount = totalListEntries,
+                        onLeft = uiState.fastScrollOnLeft,
+                        minItemsToShow = 14,
+                        contextLabelProvider = { targetIdx ->
+                            val itemIdx = ((targetIdx - headerPrefixCount) * cols)
+                                .coerceIn(0, (uiState.visibleItems.size - 1).coerceAtLeast(0))
+                            val targetItem = uiState.visibleItems.getOrNull(itemIdx) ?: return@VaultFastScroller null
+                            when (uiState.sortOrder) {
+                                VaultSortOrder.DATE_DESC -> monthYearFmt.format(Date(targetItem.createdAt))
+                                VaultSortOrder.NAME_ASC -> targetItem.name.firstOrNull()?.uppercaseChar()?.toString()
+                                VaultSortOrder.SIZE_DESC -> formatFileSize(targetItem.sizeBytes)
+                                VaultSortOrder.TYPE -> targetItem.mediaType.name.lowercase().replaceFirstChar { it.uppercase() }
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -707,7 +867,7 @@ fun VaultHomeScreen(
     moveTargetIds?.let { ids ->
         MoveDestinationDialog(
             itemCount = ids.size,
-            folders = uiState.allFolders,
+            folderTree = uiState.folderTree,
             onDismiss = { moveTargetIds = null },
             onSelectDestination = { destId ->
                 moveTargetIds = null
@@ -841,8 +1001,83 @@ private fun VaultThumbnailBox(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+private fun CompactGridItemCard(
+    item: VaultItem,
+    showThumbnails: Boolean,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
+    onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(10.dp))
+            .background(VaultColors.Surface)
+            .border(
+                width = if (isSelected) 2.dp else 0.5.dp,
+                color = if (isSelected) VaultColors.Primary else VaultColors.Border,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        VaultThumbnailBox(
+            item = item,
+            showThumbnails = showThumbnails,
+            onLoadThumbnail = onLoadThumbnail,
+            iconSizeDp = 28,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (item.isFavorite && !isSelectionMode) {
+            Icon(
+                imageVector = Icons.Outlined.Star,
+                contentDescription = null,
+                tint = Color(0xFFFBBF24),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(16.dp)
+            )
+        }
+        item.durationMs?.takeIf { it > 0L }?.let { dur ->
+            Text(
+                text = formatDuration(dur),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            )
+        }
+        if (isSelectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(if (isSelected) VaultColors.Primary else Color.Black.copy(alpha = 0.55f))
+                    .border(1.dp, if (isSelected) VaultColors.Primary else Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Icon(Icons.Outlined.Check, null, tint = VaultColors.OnPrimary, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun FileGridCard(
     item: VaultItem,
+    relativePath: String?,
     showThumbnails: Boolean,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -851,6 +1086,7 @@ private fun FileGridCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onMove: () -> Unit,
     onExport: () -> Unit,
     onRename: () -> Unit,
@@ -888,6 +1124,17 @@ private fun FileGridCard(
                 iconSizeDp = 34,
                 modifier = Modifier.fillMaxSize()
             )
+            if (item.isFavorite && !isSelectionMode) {
+                Icon(
+                    imageVector = Icons.Outlined.Star,
+                    contentDescription = null,
+                    tint = Color(0xFFFBBF24),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(18.dp)
+                )
+            }
             item.durationMs?.takeIf { it > 0L }?.let { dur ->
                 Text(
                     text = formatDuration(dur),
@@ -932,11 +1179,17 @@ private fun FileGridCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val meta = if (!relativePath.isNullOrBlank()) {
+                    "$relativePath • ${formatFileSize(item.sizeBytes)}"
+                } else {
+                    formatFileSize(item.sizeBytes)
+                }
                 Text(
-                    text = formatFileSize(item.sizeBytes),
+                    text = meta,
                     style = MaterialTheme.typography.bodySmall,
                     color = VaultColors.TextSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (!isSelectionMode) {
@@ -956,9 +1209,11 @@ private fun FileGridCard(
                         expanded = menuExpanded,
                         openIcon = icon,
                         badgeColor = badgeColor,
+                        isFavorite = item.isFavorite,
                         onDismiss = { menuExpanded = false },
                         onOpen = onClick,
                         onSelect = onSelect,
+                        onToggleFavorite = onToggleFavorite,
                         onMove = onMove,
                         onExport = onExport,
                         onRename = onRename,
@@ -974,6 +1229,7 @@ private fun FileGridCard(
 @Composable
 private fun FileRowCard(
     item: VaultItem,
+    relativePath: String?,
     showThumbnails: Boolean,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -982,6 +1238,7 @@ private fun FileRowCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onMove: () -> Unit,
     onExport: () -> Unit,
     onRename: () -> Unit,
@@ -990,6 +1247,7 @@ private fun FileRowCard(
     var menuExpanded by remember { mutableStateOf(false) }
     val (icon, badgeColor) = itemIconAndColor(item)
     val metaParts = buildList {
+        if (!relativePath.isNullOrBlank()) add(relativePath)
         add(formatFileSize(item.sizeBytes))
         item.durationMs?.takeIf { it > 0L }?.let { add(formatDuration(it)) }
         if (isCurrentlyPlaying) add("In riproduzione")
@@ -1039,19 +1297,32 @@ private fun FileRowCard(
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = VaultColors.TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VaultColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (item.isFavorite) {
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFBBF24),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = metaParts.joinToString(" • "),
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isCurrentlyPlaying) badgeColor else VaultColors.TextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (!isSelectionMode && (item.mediaType == VaultMediaType.VIDEO || item.mediaType == VaultMediaType.AUDIO)) {
@@ -1071,9 +1342,11 @@ private fun FileRowCard(
                     expanded = menuExpanded,
                     openIcon = icon,
                     badgeColor = badgeColor,
+                    isFavorite = item.isFavorite,
                     onDismiss = { menuExpanded = false },
                     onOpen = onClick,
                     onSelect = onSelect,
+                    onToggleFavorite = onToggleFavorite,
                     onMove = onMove,
                     onExport = onExport,
                     onRename = onRename,
@@ -1089,9 +1362,11 @@ private fun FileActionsMenu(
     expanded: Boolean,
     openIcon: ImageVector,
     badgeColor: Color,
+    isFavorite: Boolean,
     onDismiss: () -> Unit,
     onOpen: () -> Unit,
     onSelect: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onMove: () -> Unit,
     onExport: () -> Unit,
     onRename: () -> Unit,
@@ -1108,6 +1383,25 @@ private fun FileActionsMenu(
             onClick = {
                 onDismiss()
                 onOpen()
+            }
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    stringResource(if (isFavorite) R.string.fav_remove else R.string.fav_add),
+                    color = VaultColors.TextPrimary
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                    null,
+                    tint = if (isFavorite) Color(0xFFFBBF24) else VaultColors.TextPrimary
+                )
+            },
+            onClick = {
+                onDismiss()
+                onToggleFavorite()
             }
         )
         DropdownMenuItem(
@@ -1156,10 +1450,17 @@ private fun FileActionsMenu(
 @Composable
 private fun MoveDestinationDialog(
     itemCount: Int,
-    folders: List<VaultFolder>,
+    folderTree: List<FolderTreeNode>,
     onDismiss: () -> Unit,
     onSelectDestination: (String?) -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    val normalized = query.trim().lowercase()
+    val filteredTree = remember(folderTree, normalized) {
+        if (normalized.isEmpty()) folderTree
+        else folderTree.filter { it.fullPath.lowercase().contains(normalized) }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = VaultColors.SurfaceElevated,
@@ -1172,46 +1473,74 @@ private fun MoveDestinationDialog(
             )
         },
         text = {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(260.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                item(key = "dest_root") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(VaultColors.Surface)
-                            .clickable { onSelectDestination(null) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.Home, null, tint = VaultColors.Primary, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(stringResource(R.string.home_home_root), color = VaultColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (folderTree.size > 6) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(stringResource(R.string.home_search_hint)) },
+                        singleLine = true,
+                        colors = vaultTextFieldColors(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                items(folders, key = { it.id }) { folder ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(VaultColors.Surface)
-                            .clickable { onSelectDestination(folder.id) }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Outlined.Folder, null, tint = VaultColors.FolderAccent, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = folder.name,
-                            color = VaultColors.TextPrimary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (normalized.isEmpty()) {
+                        item(key = "dest_root") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(VaultColors.Surface)
+                                    .clickable { onSelectDestination(null) }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.Home, null, tint = VaultColors.Primary, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(stringResource(R.string.home_home_root), color = VaultColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    items(filteredTree, key = { it.folder.id }) { node ->
+                        val indentDp = if (normalized.isEmpty()) (node.depth.coerceAtMost(5) * 14).dp else 0.dp
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = indentDp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(VaultColors.Surface)
+                                .clickable { onSelectDestination(node.folder.id) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Folder, null, tint = VaultColors.FolderAccent, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = node.folder.name,
+                                    color = VaultColors.TextPrimary,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (node.depth > 0) {
+                                    Text(
+                                        text = node.fullPath,
+                                        color = VaultColors.TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1403,6 +1732,7 @@ private fun FilterChipsRow(
 private fun FolderCard(
     folder: VaultFolder,
     entryCount: Int,
+    totalSizeBytes: Long,
     onClick: () -> Unit,
     onExport: () -> Unit,
     onRename: () -> Unit,
@@ -1410,6 +1740,11 @@ private fun FolderCard(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val subtitle = if (totalSizeBytes > 0L) {
+        "${stringResource(R.string.home_items_count, entryCount)} • ${formatFileSize(totalSizeBytes)}"
+    } else {
+        stringResource(R.string.home_items_count, entryCount)
+    }
 
     Row(
         modifier = modifier
@@ -1439,10 +1774,11 @@ private fun FolderCard(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stringResource(R.string.home_items_count, entryCount),
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = VaultColors.TextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Box {

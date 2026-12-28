@@ -11,6 +11,7 @@ import com.localvault.pangolock.data.VaultSortOrder
 @Composable
 fun MediaFilter.localizedLabel(): String = when (this) {
     MediaFilter.ALL -> stringResource(R.string.filter_all)
+    MediaFilter.FAVORITES -> stringResource(R.string.filter_favorites)
     MediaFilter.VIDEO -> stringResource(R.string.filter_video)
     MediaFilter.AUDIO -> stringResource(R.string.filter_audio)
     MediaFilter.IMAGE -> stringResource(R.string.filter_image)

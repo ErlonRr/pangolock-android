@@ -29,6 +29,7 @@ data class PlaybackUiState(
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
     val errorMessage: String? = null,
     val isAudioMode: Boolean = false
 )
@@ -95,7 +96,8 @@ class VaultPlayerController(
         player.addListener(listener)
     }
 
-    fun playItem(item: VaultItem) {
+    fun playItem(item: VaultItem, startPositionMs: Long = 0L, autoPlay: Boolean = true) {
+        val safeStart = startPositionMs.coerceAtLeast(0L)
         val mediaItem = MediaItem.Builder()
             .setUri(EncryptedVaultDataSource.buildUri(item.blobFileName))
             .setMimeType(item.mimeType)
@@ -105,15 +107,32 @@ class VaultPlayerController(
             activeItem = item,
             isPlaying = false,
             isBuffering = true,
-            positionMs = 0L,
+            positionMs = safeStart,
             durationMs = item.durationMs ?: 0L,
+            playbackSpeed = 1f,
             errorMessage = null,
             isAudioMode = item.mediaType == VaultMediaType.AUDIO
         )
 
+        player.setPlaybackSpeed(1f)
         player.setMediaItem(mediaItem)
+        if (safeStart > 0L) {
+            player.seekTo(safeStart)
+        }
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = autoPlay
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        player.setPlaybackSpeed(clamped)
+        _state.update { it.copy(playbackSpeed = clamped) }
+    }
+
+    fun updateActiveItemMetadata(updated: VaultItem) {
+        _state.update { current ->
+            if (current.activeItem?.id == updated.id) current.copy(activeItem = updated) else current
+        }
     }
 
     fun togglePlayPause() {
@@ -140,6 +159,7 @@ class VaultPlayerController(
 
     fun stopAndClear() {
         stopPositionPoller()
+        player.setPlaybackSpeed(1f)
         player.stop()
         player.clearMediaItems()
         _state.value = PlaybackUiState()

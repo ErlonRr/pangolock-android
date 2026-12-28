@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
@@ -37,6 +38,8 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.WifiOff
@@ -99,6 +102,9 @@ fun SettingsScreen(
     isBiometricEnabled: Boolean,
     autoPromptBiometric: Boolean,
     autoLockDelaySeconds: Int,
+    readingKeepScreenSeconds: Int,
+    fastScrollOnLeft: Boolean,
+    panicShakeLock: Boolean,
     showThumbnails: Boolean,
     biometricAvailability: BiometricAvailability,
     biometricStatusError: String?,
@@ -116,6 +122,9 @@ fun SettingsScreen(
     onToggleAutoPromptBiometric: (Boolean) -> Unit,
     onToggleShowThumbnails: (Boolean) -> Unit,
     onSelectAutoLockDelay: (Int) -> Unit,
+    onSelectReadingKeepScreen: (Int) -> Unit,
+    onSelectFastScrollOnLeft: (Boolean) -> Unit,
+    onTogglePanicShakeLock: (Boolean) -> Unit,
     onOpenBiometricSettings: () -> Unit,
     onChangeMasterPassword: (String, String) -> Unit,
     onClearPasswordChangeState: () -> Unit,
@@ -352,6 +361,144 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
+
+            // Reading screen-on tolerance card (bounded inactivity timer for PDF/Docs; video always wakes while playing)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.AutoMirrored.Outlined.MenuBook)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_reading_wake_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VaultColors.TextPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_reading_wake_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VaultColors.TextSecondary
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        0 to stringResource(R.string.settings_reading_wake_system),
+                        120 to stringResource(R.string.settings_autolock_2m),
+                        180 to stringResource(R.string.settings_reading_wake_3m)
+                    ).forEach { (seconds, label) ->
+                        val selected = readingKeepScreenSeconds == seconds
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectReadingKeepScreen(seconds) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = VaultColors.SurfaceElevated,
+                                labelColor = VaultColors.TextSecondary,
+                                selectedContainerColor = VaultColors.PrimaryDark,
+                                selectedLabelColor = VaultColors.Primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = VaultColors.Border,
+                                selectedBorderColor = VaultColors.Primary.copy(alpha = 0.6f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Fast-scroll bar side card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.Outlined.SwapHoriz)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_fastscroll_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VaultColors.TextPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_fastscroll_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VaultColors.TextSecondary
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        false to stringResource(R.string.settings_fastscroll_right),
+                        true to stringResource(R.string.settings_fastscroll_left)
+                    ).forEach { (onLeft, label) ->
+                        val selected = fastScrollOnLeft == onLeft
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectFastScrollOnLeft(onLeft) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = VaultColors.SurfaceElevated,
+                                labelColor = VaultColors.TextSecondary,
+                                selectedContainerColor = VaultColors.PrimaryDark,
+                                selectedLabelColor = VaultColors.Primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = VaultColors.Border,
+                                selectedBorderColor = VaultColors.Primary.copy(alpha = 0.6f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Panic shake-to-lock card (opt-in, off by default)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SettingsIconBadge(Icons.Outlined.Vibration)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_panic_shake_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VaultColors.TextPrimary
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_panic_shake_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VaultColors.TextSecondary
+                    )
+                }
+                Switch(
+                    checked = panicShakeLock,
+                    onCheckedChange = onTogglePanicShakeLock,
+                    colors = vaultSwitchColors()
+                )
             }
 
             // Change Master Password row

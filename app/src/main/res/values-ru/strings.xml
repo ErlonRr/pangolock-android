@@ -323,4 +323,36 @@
     <string name="hidden_vault_delete_btn">Удалить это хранилище</string>
     <string name="hidden_vault_delete_title">Удалить хранилище навсегда?</string>
     <string name="hidden_vault_delete_msg">Введите мастер-пароль этого хранилища, чтобы навсегда удалить все его файлы, превью и индекс с устройства. Действие необратимо.</string>
+
+    <string name="filter_favorites">Избранное</string>
+    <string name="fav_add">В избранное</string>
+    <string name="fav_remove">Убрать из избранного</string>
+    <string name="scope_this_folder">Эта папка</string>
+    <string name="scope_all_vault">Всё хранилище</string>
+    <string name="view_compact_grid">Компактная сетка</string>
+    <string name="settings_reading_wake_title">Экран при чтении</string>
+    <string name="settings_reading_wake_sub">Таймер бездействия для PDF и документов. Видео всегда держит экран включённым.</string>
+    <string name="settings_reading_wake_system">Система</string>
+    <string name="settings_reading_wake_3m">3 мин</string>
+    <string name="settings_fastscroll_title">Сторона быстрой прокрутки</string>
+    <string name="settings_fastscroll_sub">Ползунок с % для длинных списков, PDF и документов.</string>
+    <string name="settings_fastscroll_right">Справа</string>
+    <string name="settings_fastscroll_left">Слева</string>
+    <string name="settings_panic_shake_title">Экстренная блокировка тряской</string>
+    <string name="settings_panic_shake_sub">Дважды сильно встряхните для блокировки и очистки 2-мин. точки возврата.</string>
+    <string name="info_dialog_title">О файле</string>
+    <string name="info_name">Имя</string>
+    <string name="info_folder">Папка</string>
+    <string name="info_type">Тип</string>
+    <string name="info_size">Размер</string>
+    <string name="info_duration">Длительность</string>
+    <string name="info_resolution">Детали</string>
+    <string name="info_added">Добавлен</string>
+    <string name="player_rotate">Повернуть экран</string>
+    <string name="player_touch_lock">Блокировка касаний</string>
+    <string name="player_touch_unlock">Разблокировать</string>
+    <string name="pdf_night_mode">Ночной режим</string>
+    <string name="pdf_jump_title">Перейти к странице</string>
+    <string name="pdf_jump_hint">Номер страницы (1–%1$d)</string>
+    <string name="doc_sepia_mode">Режим чтения сепия</string>
 </resources>

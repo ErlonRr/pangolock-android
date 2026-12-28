@@ -323,4 +323,36 @@
     <string name="hidden_vault_delete_btn">删除此保险箱</string>
     <string name="hidden_vault_delete_title">永久删除此保险箱？</string>
     <string name="hidden_vault_delete_msg">输入此保险箱的主密码以永久删除其全部文件、缩略图和索引。此操作无法撤销。</string>
+
+    <string name="filter_favorites">收藏</string>
+    <string name="fav_add">添加到收藏</string>
+    <string name="fav_remove">取消收藏</string>
+    <string name="scope_this_folder">当前文件夹</string>
+    <string name="scope_all_vault">全部保险箱</string>
+    <string name="view_compact_grid">紧凑网格</string>
+    <string name="settings_reading_wake_title">阅读屏幕常亮时长</string>
+    <string name="settings_reading_wake_sub">PDF 和文档的无操作计时器。视频播放时始终保持常亮。</string>
+    <string name="settings_reading_wake_system">系统默认</string>
+    <string name="settings_reading_wake_3m">3 分钟</string>
+    <string name="settings_fastscroll_title">快速滚动条位置</string>
+    <string name="settings_fastscroll_sub">用于长列表、PDF 和文档的百分比浮层滑块。</string>
+    <string name="settings_fastscroll_right">右侧</string>
+    <string name="settings_fastscroll_left">左侧</string>
+    <string name="settings_panic_shake_title">摇一摇紧急锁定</string>
+    <string name="settings_panic_shake_sub">用力摇晃两次立即锁定并清除 2 分钟恢复检查点。</string>
+    <string name="info_dialog_title">文件信息</string>
+    <string name="info_name">名称</string>
+    <string name="info_folder">文件夹</string>
+    <string name="info_type">类型</string>
+    <string name="info_size">大小</string>
+    <string name="info_duration">时长</string>
+    <string name="info_resolution">详情</string>
+    <string name="info_added">添加时间</string>
+    <string name="player_rotate">旋转屏幕</string>
+    <string name="player_touch_lock">锁定触控</string>
+    <string name="player_touch_unlock">解锁控制</string>
+    <string name="pdf_night_mode">夜间模式</string>
+    <string name="pdf_jump_title">跳转到页面</string>
+    <string name="pdf_jump_hint">页码 (1–%1$d)</string>
+    <string name="doc_sepia_mode">护眼 sepia 模式</string>
 </resources>

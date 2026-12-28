@@ -323,4 +323,36 @@
     <string name="hidden_vault_delete_btn">Diesen Tresor löschen</string>
     <string name="hidden_vault_delete_title">Tresor endgültig löschen?</string>
     <string name="hidden_vault_delete_msg">Gib das Master-Passwort dieses Tresors ein, um alle Dateien, Miniaturen und den Index endgültig zu löschen. Nicht rückgängig zu machen.</string>
+
+    <string name="filter_favorites">Favoriten</string>
+    <string name="fav_add">Zu Favoriten hinzufügen</string>
+    <string name="fav_remove">Aus Favoriten entfernen</string>
+    <string name="scope_this_folder">Dieser Ordner</string>
+    <string name="scope_all_vault">Gesamter Tresor</string>
+    <string name="view_compact_grid">Kompaktes Raster</string>
+    <string name="settings_reading_wake_title">Display-Wachzeit beim Lesen</string>
+    <string name="settings_reading_wake_sub">Inaktivitätstimer für PDFs und Dokumente. Videos bleiben während der Wiedergabe wach.</string>
+    <string name="settings_reading_wake_system">System</string>
+    <string name="settings_reading_wake_3m">3 Min.</string>
+    <string name="settings_fastscroll_title">Seite der Schnellscroll-Leiste</string>
+    <string name="settings_fastscroll_sub">Overlay-Regler mit % für lange Listen, PDFs und Dokumente.</string>
+    <string name="settings_fastscroll_right">Rechts</string>
+    <string name="settings_fastscroll_left">Links</string>
+    <string name="settings_panic_shake_title">Panik-Sperre per Schütteln</string>
+    <string name="settings_panic_shake_sub">Zweimal kräftig schütteln, um sofort zu sperren und die 2-Min.-Fortsetzung zu löschen.</string>
+    <string name="info_dialog_title">Dateiinfo</string>
+    <string name="info_name">Name</string>
+    <string name="info_folder">Ordner</string>
+    <string name="info_type">Typ</string>
+    <string name="info_size">Größe</string>
+    <string name="info_duration">Dauer</string>
+    <string name="info_resolution">Details</string>
+    <string name="info_added">Hinzugefügt</string>
+    <string name="player_rotate">Bildschirm drehen</string>
+    <string name="player_touch_lock">Touch sperren</string>
+    <string name="player_touch_unlock">Entsperren</string>
+    <string name="pdf_night_mode">Nachtmodus</string>
+    <string name="pdf_jump_title">Zu Seite springen</string>
+    <string name="pdf_jump_hint">Seitennummer (1–%1$d)</string>
+    <string name="doc_sepia_mode">Sepia-Lesemodus</string>
 </resources>

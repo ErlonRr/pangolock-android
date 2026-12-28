@@ -443,6 +443,21 @@ class VaultRepository(private val context: Context) {
         return updated
     }
 
+    fun toggleFavorite(
+        masterKey: ByteArray,
+        itemId: String,
+        vaultId: String = VaultKeyManager.PRIMARY_VAULT_ID
+    ): VaultIndex {
+        val current = loadIndex(masterKey, vaultId)
+        val updated = current.copy(
+            items = current.items.map { item ->
+                if (item.id == itemId) item.copy(isFavorite = !item.isFavorite) else item
+            }
+        )
+        saveIndex(masterKey, updated, vaultId)
+        return updated
+    }
+
     fun deleteItem(
         masterKey: ByteArray,
         itemId: String,
@@ -1196,6 +1211,7 @@ class VaultRepository(private val context: Context) {
                     if (item.durationMs != null) put("durationMs", item.durationMs)
                     put("blobFileName", item.blobFileName)
                     put("createdAt", item.createdAt)
+                    if (item.isFavorite) put("isFavorite", true)
                 }
             )
         }
@@ -1238,7 +1254,8 @@ class VaultRepository(private val context: Context) {
                 sizeBytes = obj.optLong("sizeBytes", 0L),
                 durationMs = if (obj.has("durationMs")) obj.optLong("durationMs") else null,
                 blobFileName = blobFileName,
-                createdAt = obj.optLong("createdAt", 0L)
+                createdAt = obj.optLong("createdAt", 0L),
+                isFavorite = obj.optBoolean("isFavorite", false)
             )
         }
 

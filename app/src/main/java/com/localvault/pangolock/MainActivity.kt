@@ -7,13 +7,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import kotlin.math.sqrt
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -211,6 +218,46 @@ class MainActivity : AppCompatActivity() {
                         BiometricHelper.checkAvailability(this)
                     }
 
+                    // Opt-in Panic Shake-to-Lock: accelerometer registered strictly while unlocked & enabled (zero permissions).
+                    val panicShakeActive = uiState.authState == VaultAuthState.UNLOCKED && uiState.panicShakeLock
+                    DisposableEffect(panicShakeActive) {
+                        if (!panicShakeActive) return@DisposableEffect onDispose {}
+                        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+                        val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+                        if (sensorManager == null || accelerometer == null) return@DisposableEffect onDispose {}
+
+                        var lastSpikeMs = 0L
+                        var spikeCount = 0
+                        val listener = object : SensorEventListener {
+                            override fun onSensorChanged(event: SensorEvent) {
+                                val gx = event.values[0] / SensorManager.GRAVITY_EARTH
+                                val gy = event.values[1] / SensorManager.GRAVITY_EARTH
+                                val gz = event.values[2] / SensorManager.GRAVITY_EARTH
+                                val gForce = sqrt(gx * gx + gy * gy + gz * gz)
+                                if (gForce > 2.7f) {
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (now - lastSpikeMs > 600L) {
+                                        spikeCount = 1
+                                        lastSpikeMs = now
+                                    } else if (now - lastSpikeMs > 120L) {
+                                        spikeCount += 1
+                                        lastSpikeMs = now
+                                        if (spikeCount >= 2) {
+                                            spikeCount = 0
+                                            viewModel.lockVault(preserveResume = false)
+                                        }
+                                    }
+                                }
+                            }
+
+                            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+                        }
+                        sensorManager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+                        onDispose {
+                            sensorManager.unregisterListener(listener)
+                        }
+                    }
+
                     // Keep screen awake during large (multi-GB) import/backup/restore/export transfers.
                     val isTransferActive = uiState.transferProgress != null
                     LaunchedEffect(isTransferActive) {
@@ -291,6 +338,9 @@ class MainActivity : AppCompatActivity() {
                                     isBiometricEnabled = uiState.isBiometricEnabled,
                                     autoPromptBiometric = uiState.autoPromptBiometric,
                                     autoLockDelaySeconds = uiState.autoLockDelaySeconds,
+                                    readingKeepScreenSeconds = uiState.readingKeepScreenSeconds,
+                                    fastScrollOnLeft = uiState.fastScrollOnLeft,
+                                    panicShakeLock = uiState.panicShakeLock,
                                     showThumbnails = uiState.showThumbnails,
                                     biometricAvailability = biometricAvailability,
                                     biometricStatusError = uiState.biometricStatusError,
@@ -310,6 +360,9 @@ class MainActivity : AppCompatActivity() {
                                     onToggleAutoPromptBiometric = viewModel::setAutoPromptBiometric,
                                     onToggleShowThumbnails = viewModel::setShowThumbnails,
                                     onSelectAutoLockDelay = viewModel::setAutoLockDelaySeconds,
+                                    onSelectReadingKeepScreen = viewModel::setReadingKeepScreenSeconds,
+                                    onSelectFastScrollOnLeft = viewModel::setFastScrollOnLeft,
+                                    onTogglePanicShakeLock = viewModel::setPanicShakeLock,
                                     onOpenBiometricSettings = ::openBiometricSystemSettings,
                                     onChangeMasterPassword = viewModel::changeMasterPassword,
                                     onClearPasswordChangeState = viewModel::clearPasswordChangeState,
@@ -341,12 +394,13 @@ class MainActivity : AppCompatActivity() {
                                     onNavigateUp = { viewModel.navigateUp() },
                                     onOpenFolder = viewModel::openFolder,
                                     onSelectFilter = viewModel::selectFilter,
+                                    onSetGlobalFilterScope = viewModel::setGlobalFilterScope,
                                     onSelectSortOrder = viewModel::setSortOrder,
                                     onToggleViewMode = viewModel::toggleViewMode,
                                     onToggleSearch = viewModel::toggleSearch,
                                     onSearchQueryChange = viewModel::updateSearchQuery,
                                     onOpenSettings = { viewModel.setSettingsOpen(true) },
-                                    onLockVault = viewModel::lockVault,
+                                    onLockVault = { viewModel.lockVault(preserveResume = false) },
                                     onCreateFolder = viewModel::createFolder,
                                     onRenameFolder = viewModel::renameFolder,
                                     onDeleteFolder = viewModel::deleteFolder,
@@ -354,6 +408,7 @@ class MainActivity : AppCompatActivity() {
                                     onImportFiles = ::launchFilePicker,
                                     onImportFolder = ::launchFolderPicker,
                                     onOpenItem = viewModel::openItem,
+                                    onToggleFavorite = viewModel::toggleFavorite,
                                     onRenameItem = viewModel::renameItem,
                                     onExportItem = ::launchExportFilePicker,
                                     onDeleteItem = viewModel::deleteItem,
@@ -363,6 +418,9 @@ class MainActivity : AppCompatActivity() {
                                     onMoveItems = viewModel::moveItems,
                                     onDeleteSelectedItems = viewModel::deleteSelectedItems,
                                     onLoadThumbnail = viewModel::loadThumbnail,
+                                    onScrollPositionChanged = viewModel::saveFolderScroll,
+                                    getSavedFolderScroll = viewModel::getFolderScroll,
+                                    onConsumePendingHomeScroll = viewModel::consumePendingHomeScroll,
                                     onCancelTransfer = viewModel::cancelActiveTransfer,
                                     onExpandAudioPlayer = { viewModel.setAudioSheetExpanded(true) },
                                     onTogglePlayPause = viewModel.playerController::togglePlayPause,
@@ -377,10 +435,14 @@ class MainActivity : AppCompatActivity() {
                                         playbackState = playbackState,
                                         items = uiState.activeVideoList,
                                         currentIndex = uiState.activeVideoIndex,
+                                        folderPath = viewModel.getFolderPathForItem(videoItem),
                                         onNavigate = viewModel::navigateVideoTo,
                                         onTogglePlayPause = viewModel.playerController::togglePlayPause,
                                         onSeekTo = viewModel.playerController::seekTo,
                                         onSeekBy = viewModel.playerController::seekBy,
+                                        onSetPlaybackSpeed = viewModel.playerController::setPlaybackSpeed,
+                                        onToggleFavorite = { viewModel.toggleFavorite(videoItem.id) },
+                                        onDelete = { viewModel.deleteItem(videoItem.id) },
                                         onClose = viewModel::closeVideoPlayer
                                     )
                                 }
@@ -392,6 +454,13 @@ class MainActivity : AppCompatActivity() {
                                             item = pdfItem,
                                             blobFile = pair.first,
                                             masterKeyCopy = pair.second,
+                                            initialPageIndex = uiState.initialPdfPageIndex,
+                                            fastScrollOnLeft = uiState.fastScrollOnLeft,
+                                            readingKeepScreenSeconds = uiState.readingKeepScreenSeconds,
+                                            folderPath = viewModel.getFolderPathForItem(pdfItem),
+                                            onPageChanged = viewModel::onPdfPageChanged,
+                                            onToggleFavorite = { viewModel.toggleFavorite(pdfItem.id) },
+                                            onDelete = { viewModel.deleteItem(pdfItem.id) },
                                             onClose = viewModel::closePdfViewer
                                         )
                                     } else {
@@ -405,6 +474,14 @@ class MainActivity : AppCompatActivity() {
                                     DocumentViewerDialog(
                                         item = activeDoc,
                                         document = activeParsedDoc,
+                                        initialScrollIndex = uiState.initialDocScrollIndex,
+                                        initialSheetIndex = uiState.initialDocSheetIndex,
+                                        fastScrollOnLeft = uiState.fastScrollOnLeft,
+                                        readingKeepScreenSeconds = uiState.readingKeepScreenSeconds,
+                                        folderPath = viewModel.getFolderPathForItem(activeDoc),
+                                        onPositionChanged = viewModel::onDocumentPositionChanged,
+                                        onToggleFavorite = { viewModel.toggleFavorite(activeDoc.id) },
+                                        onDelete = { viewModel.deleteItem(activeDoc.id) },
                                         onClose = viewModel::closeDocumentViewer
                                     )
                                 }
@@ -417,7 +494,10 @@ class MainActivity : AppCompatActivity() {
                                         imageBytes = activeBytes,
                                         items = uiState.activeImageList,
                                         currentIndex = uiState.activeImageIndex,
+                                        folderPath = viewModel.getFolderPathForItem(activeImg),
                                         onNavigate = viewModel::navigateImageTo,
+                                        onToggleFavorite = { viewModel.toggleFavorite(activeImg.id) },
+                                        onDelete = { viewModel.deleteItem(activeImg.id) },
                                         onClose = viewModel::closeImageViewer
                                     )
                                 }

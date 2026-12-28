@@ -337,4 +337,36 @@
     <string name="hidden_vault_delete_btn">Elimina questo caveau</string>
     <string name="hidden_vault_delete_title">Eliminare definitivamente il caveau?</string>
     <string name="hidden_vault_delete_msg">Inserisci la Master Password di questo caveau per eliminare definitivamente tutti i suoi file, miniature e indice dal dispositivo. Operazione irreversibile.</string>
+
+    <string name="filter_favorites">Preferiti</string>
+    <string name="fav_add">Aggiungi ai preferiti</string>
+    <string name="fav_remove">Rimuovi dai preferiti</string>
+    <string name="scope_this_folder">Questa cartella</string>
+    <string name="scope_all_vault">Tutto il caveau</string>
+    <string name="view_compact_grid">Griglia compatta</string>
+    <string name="settings_reading_wake_title">Tolleranza schermo lettura</string>
+    <string name="settings_reading_wake_sub">Timer di inattività per PDF e documenti. I video restano sempre svegli mentre sono in play.</string>
+    <string name="settings_reading_wake_system">Sistema</string>
+    <string name="settings_reading_wake_3m">3 min</string>
+    <string name="settings_fastscroll_title">Lato barra scorrimento rapido</string>
+    <string name="settings_fastscroll_sub">Cursore overlay con % per liste lunghe, PDF e documenti.</string>
+    <string name="settings_fastscroll_right">Destra</string>
+    <string name="settings_fastscroll_left">Sinistra</string>
+    <string name="settings_panic_shake_title">Panic lock con scossa</string>
+    <string name="settings_panic_shake_sub">Scuoti deciso 2 volte per bloccare subito e azzerare il checkpoint di ripresa (2 min).</string>
+    <string name="info_dialog_title">Info file</string>
+    <string name="info_name">Nome</string>
+    <string name="info_folder">Cartella</string>
+    <string name="info_type">Tipo</string>
+    <string name="info_size">Dimensione</string>
+    <string name="info_duration">Durata</string>
+    <string name="info_resolution">Dettagli</string>
+    <string name="info_added">Aggiunto</string>
+    <string name="player_rotate">Ruota schermo</string>
+    <string name="player_touch_lock">Blocca tocchi</string>
+    <string name="player_touch_unlock">Sblocca controlli</string>
+    <string name="pdf_night_mode">Modalità notte</string>
+    <string name="pdf_jump_title">Vai a pagina</string>
+    <string name="pdf_jump_hint">Numero pagina (1–%1$d)</string>
+    <string name="doc_sepia_mode">Modalità lettura seppia</string>
 </resources>

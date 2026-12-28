@@ -323,4 +323,36 @@
     <string name="hidden_vault_delete_btn">Eliminar esta bóveda</string>
     <string name="hidden_vault_delete_title">¿Eliminar bóveda permanentemente?</string>
     <string name="hidden_vault_delete_msg">Introduce la contraseña maestra de esta bóveda para borrar permanentemente sus archivos, miniaturas e índice. Esta acción no se puede deshacer.</string>
+
+    <string name="filter_favorites">Favoritos</string>
+    <string name="fav_add">Añadir a favoritos</string>
+    <string name="fav_remove">Quitar de favoritos</string>
+    <string name="scope_this_folder">Esta carpeta</string>
+    <string name="scope_all_vault">Toda la bóveda</string>
+    <string name="view_compact_grid">Cuadrícula compacta</string>
+    <string name="settings_reading_wake_title">Espera de pantalla al leer</string>
+    <string name="settings_reading_wake_sub">Temporizador de inactividad para PDF y documentos. Los vídeos siguen activos al reproducirse.</string>
+    <string name="settings_reading_wake_system">Sistema</string>
+    <string name="settings_reading_wake_3m">3 min</string>
+    <string name="settings_fastscroll_title">Lado de desplazamiento rápido</string>
+    <string name="settings_fastscroll_sub">Deslizador con % para listas largas, PDF y documentos.</string>
+    <string name="settings_fastscroll_right">Derecha</string>
+    <string name="settings_fastscroll_left">Izquierda</string>
+    <string name="settings_panic_shake_title">Bloqueo de pánico al agitar</string>
+    <string name="settings_panic_shake_sub">Agita dos veces fuerte para bloquear al instante y borrar la reanudación de 2 min.</string>
+    <string name="info_dialog_title">Info del archivo</string>
+    <string name="info_name">Nombre</string>
+    <string name="info_folder">Carpeta</string>
+    <string name="info_type">Tipo</string>
+    <string name="info_size">Tamaño</string>
+    <string name="info_duration">Duración</string>
+    <string name="info_resolution">Detalles</string>
+    <string name="info_added">Añadido</string>
+    <string name="player_rotate">Rotar pantalla</string>
+    <string name="player_touch_lock">Bloquear toques</string>
+    <string name="player_touch_unlock">Desbloquear controles</string>
+    <string name="pdf_night_mode">Modo noche</string>
+    <string name="pdf_jump_title">Ir a página</string>
+    <string name="pdf_jump_hint">Número de página (1–%1$d)</string>
+    <string name="doc_sepia_mode">Modo lectura sepia</string>
 </resources>

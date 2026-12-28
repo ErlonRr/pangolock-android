@@ -323,4 +323,36 @@
     <string name="hidden_vault_delete_btn">Supprimer ce coffre</string>
     <string name="hidden_vault_delete_title">Supprimer définitivement le coffre ?</string>
     <string name="hidden_vault_delete_msg">Saisissez le mot de passe maître de ce coffre pour supprimer définitivement tous ses fichiers, miniatures et son index. Action irréversible.</string>
+
+    <string name="filter_favorites">Favoris</string>
+    <string name="fav_add">Ajouter aux favoris</string>
+    <string name="fav_remove">Retirer des favoris</string>
+    <string name="scope_this_folder">Ce dossier</string>
+    <string name="scope_all_vault">Tout le coffre</string>
+    <string name="view_compact_grid">Grille compacte</string>
+    <string name="settings_reading_wake_title">Veille écran en lecture</string>
+    <string name="settings_reading_wake_sub">Minuteur d\'inactivité pour PDF et documents. Les vidéos restent actives en lecture.</string>
+    <string name="settings_reading_wake_system">Système</string>
+    <string name="settings_reading_wake_3m">3 min</string>
+    <string name="settings_fastscroll_title">Côté du défilement rapide</string>
+    <string name="settings_fastscroll_sub">Curseur % en superposition pour longues listes, PDF et documents.</string>
+    <string name="settings_fastscroll_right">Droite</string>
+    <string name="settings_fastscroll_left">Gauche</string>
+    <string name="settings_panic_shake_title">Verrouillage panique (secousse)</string>
+    <string name="settings_panic_shake_sub">Secouez 2 fois fermement pour verrouiller et effacer la reprise de 2 min.</string>
+    <string name="info_dialog_title">Infos du fichier</string>
+    <string name="info_name">Nom</string>
+    <string name="info_folder">Dossier</string>
+    <string name="info_type">Type</string>
+    <string name="info_size">Taille</string>
+    <string name="info_duration">Durée</string>
+    <string name="info_resolution">Détails</string>
+    <string name="info_added">Ajouté</string>
+    <string name="player_rotate">Pivoter l\'écran</string>
+    <string name="player_touch_lock">Verrouiller le tactile</string>
+    <string name="player_touch_unlock">Déverrouiller</string>
+    <string name="pdf_night_mode">Mode nuit</string>
+    <string name="pdf_jump_title">Aller à la page</string>
+    <string name="pdf_jump_hint">Numéro de page (1–%1$d)</string>
+    <string name="doc_sepia_mode">Mode lecture sépia</string>
 </resources>

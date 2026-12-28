@@ -1,6 +1,7 @@
 package com.localvault.pangolock.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -60,5 +61,55 @@ class VaultOrganizerTest {
         val (updated, removed) = VaultOrganizer.deleteItems(sampleIndex, setOf("i2", "i4"))
         assertEquals(setOf("i2", "i4"), removed.map { it.id }.toSet())
         assertEquals(setOf("i1", "i3"), updated.items.map { it.id }.toSet())
+    }
+
+    @Test
+    fun collectSubtreeFolderIds_nestedAndCycleSafe() {
+        val f1 = VaultFolder("f1", "f3", "One", 1L)
+        val f2 = VaultFolder("f2", "f1", "Two", 2L)
+        val f3 = VaultFolder("f3", "f2", "Three", 3L)
+        val other = VaultFolder("other", null, "Other", 4L)
+        assertEquals(
+            setOf("f1", "f2", "f3"),
+            VaultOrganizer.collectSubtreeFolderIds(listOf(f1, f2, f3, other), "f1")
+        )
+    }
+
+    @Test
+    fun computeRecursiveFolderStats_aggregatesNestedSizesAndCounts() {
+        val fRoot = VaultFolder("r", null, "Trips", 1L)
+        val fSub = VaultFolder("s", "r", "Day 1", 2L)
+        val nestedItem = item1.copy(id = "ni", folderId = "s", sizeBytes = 700L)
+        val stats = VaultOrganizer.computeRecursiveFolderStats(
+            folders = listOf(fRoot, fSub),
+            items = listOf(item2.copy(folderId = "r", sizeBytes = 2000L), nestedItem)
+        )
+        assertEquals(FolderStats(directChildCount = 2, recursiveItemCount = 2, recursiveBytes = 2700L), stats["r"])
+        assertEquals(FolderStats(directChildCount = 1, recursiveItemCount = 1, recursiveBytes = 700L), stats["s"])
+    }
+
+    @Test
+    fun buildHierarchicalFolderTree_distinguishesDuplicateNames() {
+        val work = VaultFolder("w", null, "Work", 1L)
+        val personal = VaultFolder("p", null, "Personal", 2L)
+        val work2025 = VaultFolder("w25", "w", "2025", 3L)
+        val personal2025 = VaultFolder("p25", "p", "2025", 4L)
+        val tree = VaultOrganizer.buildHierarchicalFolderTree(listOf(work, personal, work2025, personal2025))
+        assertEquals(
+            listOf("Personal", "Personal / 2025", "Work", "Work / 2025"),
+            tree.map { it.fullPath }
+        )
+        assertEquals(listOf(0, 1, 0, 1), tree.map { it.depth })
+    }
+
+    @Test
+    fun buildRelativeFolderPath_computesSubfolderSegments() {
+        val root = VaultFolder("r", null, "Trips", 1L)
+        val day1 = VaultFolder("d1", "r", "Italy", 2L)
+        val beach = VaultFolder("b", "d1", "Beach", 3L)
+        val folders = listOf(root, day1, beach)
+        assertNull(VaultOrganizer.buildRelativeFolderPath(folders, "r", "r"))
+        assertEquals("Italy / Beach", VaultOrganizer.buildRelativeFolderPath(folders, "b", "r"))
+        assertEquals("Trips / Italy / Beach", VaultOrganizer.buildRelativeFolderPath(folders, "b", null))
     }
 }

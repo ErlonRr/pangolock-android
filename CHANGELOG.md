@@ -1,9 +1,32 @@
 # Changelog
 
-All notable changes to **Encrypted Files** will be documented in this file.
+All notable changes to **Pangolock (Encrypted Files)** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.1.0] - 2026-12-28
+
+### Added
+- **Pixel-safe overlay fast scroller (`VaultFastScroller`)**: single-edge draggable overlay scrollbar (0dp layout width) with inward floating `% + smart context` pill (date/letter/size/type on Home, page number on PDFs, line/row number on documents), `systemGestureExclusion()` strictly bounded to the 64dp thumb box, and configurable **Right / Left** side in Settings. Rendered strictly as an in-tree `Box` overlay (never an unhardened `Popup` window).
+- **Recursive folder-scoped filters & persistent breadcrumbs**: inside any folder, filter chips (`All`, `Favorites`, `Video`, `Audio`, `Photos`, `Files`) and search now operate recursively across the current folder subtree with live subtree counts, relative subfolder path labels, always-visible breadcrumbs, and a 1-tap **`This folder` ↔ `All vault`** toggle.
+- **MVK-sealed ephemeral RAM resume checkpoint (2-minute TTL)**: passive locks (`onScreenOff` / background auto-lock) seal `{folder, filter, scroll, viewer item, video timestamp / PDF page / doc scroll}` in RAM using **AES-256-GCM under `(MVK, AAD = vaultId)`** with a hard `elapsedRealtime()` coroutine TTL reaper and zero plaintext `vaultId`, filenames, or `searchQuery`. Unlocking the same vault within 2 minutes resumes smoothly (**videos always resume paused**); unlocking a different vault (e.g., coerced Primary unlock) fails GCM auth silently and destroys the checkpoint. Manual Lock and Panic Shake burn it immediately.
+- **Activity-aware screen-on policy**: videos keep their dialog window awake strictly while `isPlaying == true` (cleared immediately on pause/end/dispose); PDFs and documents add an optional bounded **Reading screen-on tolerance** (`System / 2 min / 3 min` inactivity timer); photos always respect OS display timeout.
+- **Video player upgrades**: playback speed (`0.75× / 1× / 1.25× / 1.5× / 2×`), 1-tap landscape/portrait rotate button (always restored on exit), and screen touch-lock with floating unlock pill.
+- **PDF & Document viewer upgrades**: PDF **Night / dark-invert mode**, tappable **`Pag. X / Y (%)`** jump-to-page dialog, true in-document **search highlighting** with `↑ / ↓` match navigation (`3/14`) without hiding context, and **Sepia reading mode** for TXT/DOCX.
+- **Smart organization & quick viewer actions**:
+  - **Favorites (`★`)** stored strictly inside per-vault encrypted `index.enc` (zero `mtime` mutation on read-only viewing).
+  - **3-mode view toggle**: `List → 2-col Cards → 3-col Compact Grid`.
+  - **Hierarchical `MoveDestinationDialog`** with indented paths and inline search + **recursive folder sizes** on `FolderCard`.
+  - **3-slot RAM image preload (`±1` neighbors)** for instant photo swiping (zeroed on close/lock).
+  - **Per-folder in-RAM scroll position memory** during the unlocked session.
+  - **In-viewer Favorite, File Info (with resolution/pages), and Delete** actions (internal blob UUID paths never exposed).
+  - **Opt-in Panic Shake-to-Lock** (OFF by default; accelerometer registered strictly while unlocked, zero manifest permissions).
+- **Unit tests**: added `ResumeCheckpointCryptoTest` (seal/unseal, wrong-vault AAD, wrong MVK, TTL expiry, wipe) and extended `VaultOrganizerTest` (cycle-safe subtree traversal, recursive stats, hierarchical tree, relative paths).
+- **Full 7-language localization**: localized all 31 new `v2.1.0` strings across `en`, `it`, `es`, `fr`, `de`, `zh`, and `ru`.
+
+### Security
+- **Fixed media playback on screen-off during active transfers**: `onScreenOff()` now unconditionally stops `playerController` and closes active media/document viewers even when an import, backup, restore, or export is running; `onAppStopped()` unconditionally pauses media during transfers.
 
 ## [2.0.0] - 2026-12-24
 
