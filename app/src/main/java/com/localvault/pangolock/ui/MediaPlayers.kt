@@ -8,7 +8,9 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
+import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
+import android.media.AudioManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelFileDescriptor
@@ -22,6 +24,10 @@ import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewParent
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +67,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.DarkMode
@@ -73,10 +80,12 @@ import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -100,6 +109,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -124,6 +134,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,6 +144,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -148,10 +161,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteBuffer
 import java.util.Arrays
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Composable
 fun DockedAudioMiniPlayer(
@@ -217,7 +233,7 @@ fun DockedAudioMiniPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)} • Streaming RAM",
+                        text = "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)} • ${stringResource(R.string.player_streaming_ram)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = VaultColors.TextSecondary,
                         maxLines = 1
@@ -453,6 +469,45 @@ private fun Context.findActivity(): Activity? {
     return null
 }
 
+private fun findDialogWindow(view: View): Window? {
+    var parent: ViewParent? = view.parent
+    while (parent != null) {
+        if (parent is DialogWindowProvider) return parent.window
+        parent = parent.parent
+    }
+    return null
+}
+
+private fun decodeViewerBitmapOffMain(bytes: ByteArray, maxDim: Int = 4096): Bitmap? {
+    if (bytes.isEmpty()) return null
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                val longest = max(w, h)
+                if (longest > maxDim && w > 0 && h > 0) {
+                    val ratio = maxDim.toFloat() / longest.toFloat()
+                    decoder.setTargetSize(
+                        (w * ratio).roundToInt().coerceAtLeast(1),
+                        (h * ratio).roundToInt().coerceAtLeast(1)
+                    )
+                }
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            val longest = max(bounds.outWidth, bounds.outHeight)
+            while (longest / sample > maxDim) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }
+    }.getOrNull()
+}
+
 @Composable
 internal fun FileInfoDialog(
     item: VaultItem,
@@ -565,7 +620,11 @@ fun VideoPlayerDialog(
     onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
-    val hostActivity = LocalContext.current.findActivity()
+    val context = LocalContext.current
+    val hostActivity = context.findActivity()
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
+    var activeDialogWindow by remember { mutableStateOf<Window?>(null) }
     var isLandscapeLocked by remember { mutableStateOf(false) }
     var isTouchLocked by remember { mutableStateOf(false) }
     var showUnlockPill by remember { mutableStateOf(false) }
@@ -589,12 +648,24 @@ fun VideoPlayerDialog(
     // Live horizontal swipe hint when changing videos.
     var swipeHintText by remember { mutableStateOf<String?>(null) }
 
+    // Flagship gestures: pull-down-to-dismiss, vertical brightness/volume HUD, press-and-hold 2x.
+    var dismissOffsetY by remember(item.id) { mutableFloatStateOf(0f) }
+    var hudKind by remember { mutableIntStateOf(0) } // 0 none, 1 brightness, 2 volume
+    var hudValue by remember { mutableFloatStateOf(0f) }
+    var hudTick by remember { mutableIntStateOf(0) }
+    var isTemp2x by remember { mutableStateOf(false) }
+    var preTempSpeed by remember { mutableFloatStateOf(1f) }
+
     val latestIndex by rememberUpdatedState(currentIndex)
     val latestCount by rememberUpdatedState(items.size)
     val latestTouchLocked by rememberUpdatedState(isTouchLocked)
+    val latestIsPlaying by rememberUpdatedState(playbackState.isPlaying)
+    val latestPlaybackSpeed by rememberUpdatedState(playbackState.playbackSpeed)
     val latestOnNavigate by rememberUpdatedState(onNavigate)
     val latestOnSeekBy by rememberUpdatedState(onSeekBy)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val latestOnSetPlaybackSpeed by rememberUpdatedState(onSetPlaybackSpeed)
+    val latestOnClose by rememberUpdatedState(onClose)
 
     // Keep screen awake strictly while video is actively playing; clear on pause/end/dispose.
     LaunchedEffect(playbackState.isPlaying, playerViewRef) {
@@ -603,7 +674,22 @@ fun VideoPlayerDialog(
     DisposableEffect(Unit) {
         onDispose {
             playerViewRef?.keepScreenOn = false
+            activeDialogWindow?.let { win ->
+                val attrs = win.attributes
+                attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                win.attributes = attrs
+            }
+            if (isTemp2x) {
+                latestOnSetPlaybackSpeed(preTempSpeed)
+            }
             hostActivity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LaunchedEffect(hudTick) {
+        if (hudTick > 0) {
+            delay(700L)
+            hudKind = 0
         }
     }
 
@@ -675,10 +761,23 @@ fun VideoPlayerDialog(
         )
     ) {
         HardenDialogWindow()
+        val dialogView = LocalView.current
+        DisposableEffect(dialogView) {
+            activeDialogWindow = findDialogWindow(dialogView)
+            onDispose {
+                activeDialogWindow?.let { win ->
+                    val attrs = win.attributes
+                    attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    win.attributes = attrs
+                }
+            }
+        }
+        val dismissProgress = (dismissOffsetY / 520f).coerceIn(0f, 1f)
+        val dismissScale = 1f - (dismissProgress * 0.14f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color.Black.copy(alpha = (1f - dismissProgress * 0.55f).coerceIn(0.45f, 1f)))
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -698,6 +797,10 @@ fun VideoPlayerDialog(
                     var lastTouchY = 0f
                     var isPanningZoom = false
                     var isSwipingVideo = false
+                    var isEdgeAdjust = 0 // 0 none, 1 brightness, 2 volume
+                    var isDismissDrag = false
+                    var edgeStartVal = 0f
+                    var lastAppliedVol = -1
 
                     fun applySurfaceTransform() {
                         val surface = playerView.videoSurfaceView ?: return
@@ -759,6 +862,17 @@ fun VideoPlayerDialog(
                                 }
                                 return true
                             }
+
+                            override fun onLongPress(e: MotionEvent) {
+                                if (latestTouchLocked || isSwipingVideo || isEdgeAdjust != 0 || isDismissDrag || currentScale > 1.02f) {
+                                    return
+                                }
+                                if (latestIsPlaying && !isTemp2x) {
+                                    preTempSpeed = latestPlaybackSpeed
+                                    isTemp2x = true
+                                    latestOnSetPlaybackSpeed(2f)
+                                }
+                            }
                         }
                     )
 
@@ -782,7 +896,14 @@ fun VideoPlayerDialog(
                         if (event.pointerCount >= 2 || scaleDetector.isInProgress) {
                             isPanningZoom = false
                             isSwipingVideo = false
+                            isEdgeAdjust = 0
+                            isDismissDrag = false
+                            dismissOffsetY = 0f
                             swipeHintText = null
+                            if (isTemp2x) {
+                                isTemp2x = false
+                                latestOnSetPlaybackSpeed(preTempSpeed)
+                            }
                             return@setOnTouchListener true
                         }
 
@@ -794,9 +915,15 @@ fun VideoPlayerDialog(
                                 lastTouchY = event.y
                                 isPanningZoom = false
                                 isSwipingVideo = false
+                                isEdgeAdjust = 0
+                                isDismissDrag = false
+                                lastAppliedVol = -1
                                 swipeHintText = null
                             }
                             MotionEvent.ACTION_MOVE -> {
+                                if (isTemp2x) {
+                                    return@setOnTouchListener true
+                                }
                                 if (currentScale > 1.02f) {
                                     val dx = event.x - lastTouchX
                                     val dy = event.y - lastTouchY
@@ -808,21 +935,87 @@ fun VideoPlayerDialog(
                                         lastTouchY = event.y
                                         applySurfaceTransform()
                                     }
-                                } else if (latestCount > 1) {
+                                } else {
                                     val totalDx = event.x - downX
                                     val totalDy = event.y - downY
-                                    if (abs(totalDx) > 45f && abs(totalDx) > abs(totalDy) * 1.3f) {
-                                        isSwipingVideo = true
-                                        swipeHintText = when {
-                                            totalDx < 0 && latestIndex < latestCount - 1 -> nextVideoHint
-                                            totalDx > 0 && latestIndex > 0 -> prevVideoHint
-                                            else -> null
+                                    val viewW = playerView.width.coerceAtLeast(1)
+                                    val viewH = playerView.height.coerceAtLeast(1)
+
+                                    if (!isSwipingVideo && isEdgeAdjust == 0 && !isDismissDrag) {
+                                        if (latestCount > 1 && abs(totalDx) > 45f && abs(totalDx) > abs(totalDy) * 1.3f) {
+                                            isSwipingVideo = true
+                                        } else if (abs(totalDy) > 36f && abs(totalDy) > abs(totalDx) * 1.3f) {
+                                            when {
+                                                downX < viewW * 0.30f -> {
+                                                    isEdgeAdjust = 1
+                                                    val cur = activeDialogWindow?.attributes?.screenBrightness ?: -1f
+                                                    edgeStartVal = if (cur >= 0f) cur else 0.5f
+                                                }
+                                                downX > viewW * 0.70f -> {
+                                                    isEdgeAdjust = 2
+                                                    val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                    val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                    edgeStartVal = curVol.toFloat() / maxVol.toFloat()
+                                                    lastAppliedVol = curVol
+                                                }
+                                                totalDy > 0f -> {
+                                                    isDismissDrag = true
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    when {
+                                        isSwipingVideo -> {
+                                            swipeHintText = when {
+                                                totalDx < 0 && latestIndex < latestCount - 1 -> nextVideoHint
+                                                totalDx > 0 && latestIndex > 0 -> prevVideoHint
+                                                else -> null
+                                            }
+                                        }
+                                        isEdgeAdjust == 1 -> {
+                                            val deltaFrac = -totalDy / (viewH * 0.6f)
+                                            val next = (edgeStartVal + deltaFrac).coerceIn(0.02f, 1f)
+                                            activeDialogWindow?.let { win ->
+                                                val attrs = win.attributes
+                                                attrs.screenBrightness = next
+                                                win.attributes = attrs
+                                            }
+                                            hudKind = 1
+                                            hudValue = next
+                                            hudTick += 1
+                                        }
+                                        isEdgeAdjust == 2 -> {
+                                            val deltaFrac = -totalDy / (viewH * 0.6f)
+                                            val next = (edgeStartVal + deltaFrac).coerceIn(0f, 1f)
+                                            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                            val targetVol = (next * maxVol).roundToInt().coerceIn(0, maxVol)
+                                            if (targetVol != lastAppliedVol) {
+                                                lastAppliedVol = targetVol
+                                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
+                                            }
+                                            hudKind = 2
+                                            hudValue = next
+                                            hudTick += 1
+                                        }
+                                        isDismissDrag -> {
+                                            dismissOffsetY = totalDy.coerceAtLeast(0f)
                                         }
                                     }
                                 }
                             }
                             MotionEvent.ACTION_UP -> {
-                                if (isSwipingVideo && latestCount > 1) {
+                                if (isTemp2x) {
+                                    isTemp2x = false
+                                    latestOnSetPlaybackSpeed(preTempSpeed)
+                                } else if (isDismissDrag) {
+                                    if (dismissOffsetY >= dismissThresholdPx) {
+                                        dismissOffsetY = 0f
+                                        latestOnClose()
+                                    } else {
+                                        dismissOffsetY = 0f
+                                    }
+                                } else if (isSwipingVideo && latestCount > 1) {
                                     val totalDx = event.x - downX
                                     val totalDy = event.y - downY
                                     if (abs(totalDx) > 130f && abs(totalDx) > abs(totalDy) * 1.3f) {
@@ -835,11 +1028,20 @@ fun VideoPlayerDialog(
                                 }
                                 isPanningZoom = false
                                 isSwipingVideo = false
+                                isEdgeAdjust = 0
+                                isDismissDrag = false
                                 swipeHintText = null
                             }
                             MotionEvent.ACTION_CANCEL -> {
+                                if (isTemp2x) {
+                                    isTemp2x = false
+                                    latestOnSetPlaybackSpeed(preTempSpeed)
+                                }
                                 isPanningZoom = false
                                 isSwipingVideo = false
+                                isEdgeAdjust = 0
+                                isDismissDrag = false
+                                dismissOffsetY = 0f
                                 swipeHintText = null
                             }
                         }
@@ -855,8 +1057,83 @@ fun VideoPlayerDialog(
                     }
                     playerViewRef = view
                 },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = dismissScale
+                        scaleY = dismissScale
+                        translationY = dismissOffsetY
+                    }
             )
+
+            // Temporary press-and-hold 2x speed pill.
+            AnimatedVisibility(
+                visible = isTemp2x,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 24.dp)
+            ) {
+                Text(
+                    text = "2× ▸▸",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = VaultColors.OnPrimary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(VaultColors.Primary.copy(alpha = 0.92f))
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                )
+            }
+
+            // In-tree frosted obsidian vertical HUD pill for brightness (left) / volume (right).
+            AnimatedVisibility(
+                visible = hudKind != 0,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(if (hudKind == 1) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 24.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = if (hudKind == 1) Icons.Outlined.BrightnessMedium else Icons.Outlined.VolumeUp,
+                        contentDescription = null,
+                        tint = VaultColors.Primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(6.dp)
+                            .height(104.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(hudValue.coerceIn(0f, 1f))
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(VaultColors.Primary)
+                        )
+                    }
+                    Text(
+                        text = "${(hudValue * 100f).roundToInt().coerceIn(0, 100)}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White
+                    )
+                }
+            }
 
             // Double-tap seek soft fade pulses (visible even when controls are hidden).
             AnimatedVisibility(
@@ -1333,21 +1610,41 @@ fun ImageViewerDialog(
     items: List<VaultItem>,
     currentIndex: Int,
     folderPath: String,
+    prevImageBytes: ByteArray? = null,
+    nextImageBytes: ByteArray? = null,
     onNavigate: (Int) -> Unit,
     onToggleFavorite: () -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
-    val bitmap = remember(imageBytes) {
-        BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+    val bitmap by produceState<Bitmap?>(initialValue = null, imageBytes) {
+        value = withContext(Dispatchers.Default) {
+            decodeViewerBitmapOffMain(imageBytes)
+        }
+    }
+    val prevBitmap by produceState<Bitmap?>(initialValue = null, prevImageBytes) {
+        value = if (prevImageBytes != null) {
+            withContext(Dispatchers.Default) { decodeViewerBitmapOffMain(prevImageBytes) }
+        } else null
+    }
+    val nextBitmap by produceState<Bitmap?>(initialValue = null, nextImageBytes) {
+        value = if (nextImageBytes != null) {
+            withContext(Dispatchers.Default) { decodeViewerBitmapOffMain(nextImageBytes) }
+        } else null
     }
     val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
+    val prevImageBitmap = remember(prevBitmap) { prevBitmap?.asImageBitmap() }
+    val nextImageBitmap = remember(nextBitmap) { nextBitmap?.asImageBitmap() }
+
+    val dismissThresholdPx = with(LocalDensity.current) { 120.dp.toPx() }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     var scale by remember(imageBytes) { mutableFloatStateOf(1f) }
     var offset by remember(imageBytes) { mutableStateOf(Offset.Zero) }
+    var rotationDegrees by remember(imageBytes) { mutableFloatStateOf(0f) }
     var swipeOffsetX by remember(imageBytes) { mutableFloatStateOf(0f) }
+    var dismissOffsetY by remember(imageBytes) { mutableFloatStateOf(0f) }
     var swipeHintText by remember(imageBytes) { mutableStateOf<String?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -1369,6 +1666,7 @@ fun ImageViewerDialog(
     val currentIdx by rememberUpdatedState(currentIndex)
     val currentItemCount by rememberUpdatedState(items.size)
     val currentOnNavigate by rememberUpdatedState(onNavigate)
+    val currentOnClose by rememberUpdatedState(onClose)
 
     fun clampOffset(candidate: Offset, targetScale: Float, size: IntSize): Offset {
         if (targetScale <= 1.001f || size.width == 0 || size.height == 0) {
@@ -1384,6 +1682,8 @@ fun ImageViewerDialog(
 
     val nextPhotoHint = stringResource(R.string.player_next_photo)
     val prevPhotoHint = stringResource(R.string.player_prev_photo)
+    val dismissProgress = (dismissOffsetY / 520f).coerceIn(0f, 1f)
+    val dismissScale = 1f - (dismissProgress * 0.14f)
 
     Dialog(
         onDismissRequest = onClose,
@@ -1397,7 +1697,7 @@ fun ImageViewerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(Color.Black.copy(alpha = (1f - dismissProgress * 0.55f).coerceIn(0.45f, 1f)))
                 .onSizeChanged { containerSize = it }
                 .pointerInput(imageBytes) {
                     awaitEachGesture {
@@ -1406,6 +1706,7 @@ fun ImageViewerDialog(
                         var passedSlop = false
                         var isPanning = false
                         var isSwiping = false
+                        var isDismissing = false
                         var totalDx = 0f
                         var totalDy = 0f
                         var currentSwipeX = 0f
@@ -1417,10 +1718,12 @@ fun ImageViewerDialog(
 
                             if (pressedChanges.size >= 2) {
                                 wasMultiTouch = true
-                                if (isSwiping) {
+                                if (isSwiping || isDismissing) {
                                     isSwiping = false
+                                    isDismissing = false
                                     currentSwipeX = 0f
                                     swipeOffsetX = 0f
+                                    dismissOffsetY = 0f
                                     swipeHintText = null
                                 }
                                 val oldScale = scale
@@ -1458,6 +1761,8 @@ fun ImageViewerDialog(
                                     passedSlop = true
                                     if (scale > 1.02f) {
                                         isPanning = true
+                                    } else if (!wasMultiTouch && totalDy > 0f && abs(totalDy) > abs(totalDx) * 1.2f) {
+                                        isDismissing = true
                                     } else if (!wasMultiTouch && currentItemCount > 1 && abs(totalDx) > abs(totalDy)) {
                                         isSwiping = true
                                     }
@@ -1465,6 +1770,9 @@ fun ImageViewerDialog(
 
                                 if (scale > 1.02f && (isPanning || wasMultiTouch)) {
                                     offset = clampOffset(offset + delta, scale, containerSize)
+                                    change.consume()
+                                } else if (isDismissing) {
+                                    dismissOffsetY = totalDy.coerceAtLeast(0f)
                                     change.consume()
                                 } else if (isSwiping) {
                                     val canMoveDir = (totalDx < 0f && currentHasNext) || (totalDx > 0f && currentHasPrev)
@@ -1482,7 +1790,14 @@ fun ImageViewerDialog(
                             }
                         }
 
-                        if (isSwiping) {
+                        if (isDismissing) {
+                            if (dismissOffsetY >= dismissThresholdPx) {
+                                dismissOffsetY = 0f
+                                currentOnClose()
+                            } else {
+                                dismissOffsetY = 0f
+                            }
+                        } else if (isSwiping) {
                             if (currentSwipeX < -110f && currentHasNext) {
                                 currentOnNavigate(currentIdx + 1)
                             } else if (currentSwipeX > 110f && currentHasPrev) {
@@ -1528,6 +1843,31 @@ fun ImageViewerDialog(
                     )
                 }
         ) {
+            if (scale <= 1.02f && swipeOffsetX > 0f && prevImageBitmap != null && containerSize.width > 0) {
+                Image(
+                    bitmap = prevImageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = swipeOffsetX - containerSize.width.toFloat()
+                        }
+                )
+            }
+            if (scale <= 1.02f && swipeOffsetX < 0f && nextImageBitmap != null && containerSize.width > 0) {
+                Image(
+                    bitmap = nextImageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = swipeOffsetX + containerSize.width.toFloat()
+                        }
+                )
+            }
+
             if (imageBitmap != null) {
                 Image(
                     bitmap = imageBitmap,
@@ -1536,22 +1876,18 @@ fun ImageViewerDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
+                            val effScale = if (scale > 1.02f) scale else dismissScale
+                            scaleX = effScale
+                            scaleY = effScale
+                            rotationZ = rotationDegrees
                             translationX = if (scale > 1.02f) offset.x else swipeOffsetX
-                            translationY = if (scale > 1.02f) offset.y else 0f
-                            alpha = if (scale <= 1.02f) {
-                                (1f - (abs(swipeOffsetX) / 900f).coerceIn(0f, 0.35f))
-                            } else {
-                                1f
-                            }
+                            translationY = if (scale > 1.02f) offset.y else dismissOffsetY
                         }
                 )
             } else {
-                Text(
-                    text = stringResource(R.string.player_image_decode_error),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VaultColors.Danger,
+                CircularProgressIndicator(
+                    color = VaultColors.Primary,
+                    strokeWidth = 2.dp,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -1710,6 +2046,16 @@ fun ImageViewerDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                         }
+                        IconButton(onClick = {
+                            interactionTick += 1
+                            rotationDegrees = (rotationDegrees + 90f) % 360f
+                        }) {
+                            Icon(
+                                imageVector = Icons.Outlined.RotateRight,
+                                contentDescription = stringResource(R.string.player_rotate_90),
+                                tint = Color.White
+                            )
+                        }
                         IconButton(onClick = onToggleFavorite) {
                             Icon(
                                 imageVector = if (item.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
@@ -1811,6 +2157,7 @@ fun PdfViewerDialog(
     var panOffset by remember(item.id) { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var nightMode by remember { mutableStateOf(false) }
+    var chromeVisible by remember { mutableStateOf(true) }
     var showJumpDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -1945,6 +2292,7 @@ fun PdfViewerDialog(
                 .fillMaxSize()
                 .background(VaultColors.Background)
         ) {
+            AnimatedVisibility(visible = chromeVisible || loadError != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2026,12 +2374,21 @@ fun PdfViewerDialog(
                     )
                 }
             }
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
                     .onSizeChanged { containerSize = it }
+                    .pointerInput(item.id) {
+                        detectTapGestures(
+                            onTap = {
+                                chromeVisible = !chromeVisible
+                                if (chromeVisible) interactionTick += 1
+                            }
+                        )
+                    }
                     .pointerInput(item.id) {
                         // Pinch-only detector: NEVER consumes 1-finger drags so LazyColumn scrolls natively.
                         awaitEachGesture {
@@ -2105,12 +2462,18 @@ fun PdfViewerDialog(
                             )
                         }
                         // Compact zoom pill floating bottom-start/end away from fast scroller
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = chromeVisible || zoomScale > 1.05f,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(if (fastScrollOnLeft) Alignment.BottomEnd else Alignment.BottomStart)
+                                .padding(14.dp)
+                        ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier
-                                .align(if (fastScrollOnLeft) Alignment.BottomEnd else Alignment.BottomStart)
-                                .padding(14.dp)
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(VaultColors.SurfaceElevated.copy(alpha = 0.9f))
                                 .border(1.dp, VaultColors.Border, RoundedCornerShape(999.dp))
@@ -2156,6 +2519,7 @@ fun PdfViewerDialog(
                                     }
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             )
+                        }
                         }
                     }
                 }
@@ -2203,7 +2567,7 @@ fun PdfViewerDialog(
         )
     }
     if (showInfoDialog) {
-        val pageExtra = pdfSession?.pageCount?.let { "$it pag." }
+        val pageExtra = pdfSession?.pageCount?.let { stringResource(R.string.player_pages_short, it) }
         FileInfoDialog(
             item = item,
             folderPath = folderPath,

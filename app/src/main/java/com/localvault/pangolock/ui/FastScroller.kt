@@ -1,5 +1,6 @@
 package com.localvault.pangolock.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,6 +65,7 @@ fun VaultFastScroller(
     if (totalItemCount < minItemsToShow) return
 
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
     val density = LocalDensity.current
     val thumbTouchHeightPx = with(density) { 64.dp.toPx() }
     val thumbVisualHeightDp = 44.dp
@@ -73,6 +75,7 @@ fun VaultFastScroller(
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var isVisible by remember { mutableStateOf(false) }
+    var lastHapticLabel by remember { mutableStateOf<String?>(null) }
 
     val scrollFraction by remember(totalItemCount) {
         derivedStateOf {
@@ -93,6 +96,20 @@ fun VaultFastScroller(
     val currentTargetIndex = ((activeFraction * (totalItemCount - 1)).roundToInt())
         .coerceIn(0, (totalItemCount - 1).coerceAtLeast(0))
     val percent = (activeFraction * 100f).roundToInt().coerceIn(0, 100)
+    val activeContextLabel = if (isDragging || listState.isScrollInProgress) {
+        contextLabelProvider?.invoke(currentTargetIndex)
+    } else null
+
+    LaunchedEffect(isDragging, activeContextLabel) {
+        if (isDragging && !activeContextLabel.isNullOrBlank()) {
+            if (lastHapticLabel != null && lastHapticLabel != activeContextLabel) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            lastHapticLabel = activeContextLabel
+        } else if (!isDragging) {
+            lastHapticLabel = null
+        }
+    }
 
     LaunchedEffect(listState.isScrollInProgress, isDragging) {
         if (listState.isScrollInProgress || isDragging) {

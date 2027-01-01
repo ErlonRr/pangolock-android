@@ -27,8 +27,8 @@ android {
         applicationId = "com.localvault.pangolock"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.1.0"
+        versionCode = 10
+        versionName = "2.3.0"
     }
 
     if (hasReleaseSigning) {

@@ -9,8 +9,10 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Arrays
+import java.util.LinkedHashMap
 import java.util.concurrent.CancellationException
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -42,12 +44,12 @@ object ChunkedVaultCrypto {
     private val MAGIC = byteArrayOf('F'.code.toByte(), 'C'.code.toByte(), 'V'.code.toByte(), '1'.code.toByte())
     private val FEK_DOMAIN = "FCV1-FEK".toByteArray(Charsets.US_ASCII)
     private const val VERSION: Short = 1
-    private const val HEADER_SIZE = 44
+    internal const val HEADER_SIZE = 44
     private const val FILE_SALT_SIZE = 16
     private const val NONCE_PREFIX_SIZE = 4
     private const val NONCE_SIZE = 12
     private const val GCM_TAG_BITS = 128
-    private const val GCM_TAG_BYTES = 16
+    internal const val GCM_TAG_BYTES = 16
     private const val AAD_SIZE = 13
 
     const val DEFAULT_CHUNK_SIZE = 65_536
@@ -63,11 +65,23 @@ object ChunkedVaultCrypto {
         val noncePrefix: ByteArray
     )
 
+    fun estimateEncryptedFileSize(
+        plaintextLength: Long,
+        chunkSize: Int = DEFAULT_CHUNK_SIZE
+    ): Long {
+        val safeLen = plaintextLength.coerceAtLeast(0L)
+        if (safeLen == 0L) return HEADER_SIZE.toLong() + GCM_TAG_BYTES.toLong()
+        val chunkCount = (safeLen + chunkSize.toLong() - 1L) / chunkSize.toLong()
+        return HEADER_SIZE.toLong() + safeLen + chunkCount * GCM_TAG_BYTES.toLong()
+    }
+
     fun encryptStream(
         input: InputStream,
         outputFile: File,
         masterKey: ByteArray,
-        chunkSize: Int = DEFAULT_CHUNK_SIZE
+        chunkSize: Int = DEFAULT_CHUNK_SIZE,
+        isCancelled: () -> Boolean = { false },
+        onBytesProcessed: ((Long) -> Unit)? = null
     ): Long {
         require(masterKey.size == VaultSession.KEY_SIZE_BYTES) {
             "Master key must be ${VaultSession.KEY_SIZE_BYTES} bytes."
@@ -87,6 +101,7 @@ object ChunkedVaultCrypto {
         val oneByte = ByteArray(1)
 
         var plaintextTotal = 0L
+        var lastReportedBytes = 0L
         var chunkIndex = 0L
 
         try {
@@ -97,6 +112,7 @@ object ChunkedVaultCrypto {
                 var carryByte: Int = input.read(oneByte).let { if (it == 1) oneByte[0].toInt() and 0xFF else -1 }
 
                 if (carryByte == -1) {
+                    if (isCancelled()) throw CancellationException("Operazione annullata.")
                     // 0-byte file: still emit one authenticated empty final chunk.
                     val nonce = buildNonce(noncePrefix, 0L)
                     val aad = buildAad(0L, true)
@@ -106,6 +122,7 @@ object ChunkedVaultCrypto {
                     fos.write(tag)
                 } else {
                     while (carryByte != -1) {
+                        if (isCancelled()) throw CancellationException("Operazione annullata.")
                         buffer[0] = carryByte.toByte()
                         val readMore = readUpTo(input, buffer, 1, chunkSize - 1)
                         val chunkLen = 1 + readMore
@@ -128,6 +145,11 @@ object ChunkedVaultCrypto {
                         plaintextTotal += chunkLen.toLong()
                         chunkIndex += 1L
                         carryByte = nextByte
+
+                        if (onBytesProcessed != null && plaintextTotal - lastReportedBytes >= 512L * 1024L) {
+                            lastReportedBytes = plaintextTotal
+                            onBytesProcessed(plaintextTotal)
+                        }
                     }
                 }
                 fos.fd.sync()
@@ -140,6 +162,7 @@ object ChunkedVaultCrypto {
                 raf.fd.sync()
             }
 
+            onBytesProcessed?.invoke(plaintextTotal)
             return plaintextTotal
         } catch (t: Throwable) {
             outputFile.delete()
@@ -252,6 +275,168 @@ object ChunkedVaultCrypto {
         }
     }
 
+    /**
+     * Authenticates the FCV1 header and every chunk's AES-256-GCM tag in O(1) RAM
+     * without writing plaintext to disk. Rethrows [CancellationException].
+     */
+    fun verifyFileIntegrity(
+        file: File,
+        masterKey: ByteArray,
+        isCancelled: () -> Boolean = { false },
+        onBytesVerified: ((Long) -> Unit)? = null
+    ): Boolean {
+        val buf = ByteArray(DEFAULT_CHUNK_SIZE)
+        var verifiedBytes = 0L
+        var lastReported = 0L
+        return try {
+            RandomAccessReader(file, masterKey).use { reader ->
+                if (reader.plaintextLength == 0L) {
+                    if (isCancelled()) throw CancellationException("Operazione annullata.")
+                    reader.verifyEmptyFinalChunkIfNeeded()
+                } else {
+                    var offset = 0L
+                    while (offset < reader.plaintextLength) {
+                        if (isCancelled()) throw CancellationException("Operazione annullata.")
+                        val read = reader.readAt(offset, buf, 0, buf.size)
+                        if (read <= 0) return false
+                        offset += read.toLong()
+                        verifiedBytes += read.toLong()
+                        if (onBytesVerified != null && verifiedBytes - lastReported >= 512L * 1024L) {
+                            lastReported = verifiedBytes
+                            onBytesVerified(verifiedBytes)
+                        }
+                    }
+                }
+            }
+            onBytesVerified?.invoke(verifiedBytes)
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            false
+        } finally {
+            Arrays.fill(buf, 0.toByte())
+        }
+    }
+
+    /**
+     * Streaming integrity check for external SAF backup .fcv files in O(1) RAM.
+     * Validates header, every chunk's GCM authentication tag, and absence of trailing bytes.
+     */
+    fun verifyInputStreamIntegrity(
+        input: InputStream,
+        masterKey: ByteArray,
+        isCancelled: () -> Boolean = { false },
+        onBytesVerified: ((Long) -> Unit)? = null
+    ): Boolean {
+        require(masterKey.size == VaultSession.KEY_SIZE_BYTES) {
+            "Master key must be ${VaultSession.KEY_SIZE_BYTES} bytes."
+        }
+        val headerBytes = ByteArray(HEADER_SIZE)
+        var fek: ByteArray? = null
+        var cipherBuf: ByteArray? = null
+        var plainBuf: ByteArray? = null
+        return try {
+            val headerRead = readUpTo(input, headerBytes, 0, HEADER_SIZE)
+            if (headerRead != HEADER_SIZE) return false
+            val header = decodeHeader(headerBytes)
+            val derivedFek = deriveFileKey(masterKey, header.fileSalt)
+            fek = derivedFek
+            val secretKey = SecretKeySpec(derivedFek, "AES")
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+
+            val cBuf = ByteArray(header.chunkSize + GCM_TAG_BYTES)
+            cipherBuf = cBuf
+
+            if (header.plaintextLength == 0L) {
+                if (isCancelled()) throw CancellationException("Operazione annullata.")
+                val tagRead = readUpTo(input, cBuf, 0, GCM_TAG_BYTES)
+                if (tagRead != GCM_TAG_BYTES) return false
+                cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, buildNonce(header.noncePrefix, 0L)))
+                cipher.updateAAD(buildAad(0L, true))
+                cipher.doFinal(cBuf, 0, GCM_TAG_BYTES)
+                if (input.read() != -1) return false
+                onBytesVerified?.invoke(0L)
+                return true
+            }
+
+            val chunkCount = (header.plaintextLength + header.chunkSize.toLong() - 1L) / header.chunkSize.toLong()
+            var verifiedBytes = 0L
+            var lastReported = 0L
+            for (chunkIndex in 0L until chunkCount) {
+                if (isCancelled()) throw CancellationException("Operazione annullata.")
+                val isFinal = (chunkIndex == chunkCount - 1L)
+                val expectedPlain = if (isFinal) {
+                    (header.plaintextLength - chunkIndex * header.chunkSize).toInt()
+                } else {
+                    header.chunkSize
+                }
+                val expectedCipherLen = expectedPlain + GCM_TAG_BYTES
+                val read = readUpTo(input, cBuf, 0, expectedCipherLen)
+                if (read != expectedCipherLen) return false
+                cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    secretKey,
+                    GCMParameterSpec(GCM_TAG_BITS, buildNonce(header.noncePrefix, chunkIndex))
+                )
+                cipher.updateAAD(buildAad(chunkIndex, isFinal))
+                val out = cipher.doFinal(cBuf, 0, expectedCipherLen)
+                plainBuf = out
+                if (out.size != expectedPlain) return false
+                Arrays.fill(out, 0.toByte())
+                plainBuf = null
+                verifiedBytes += expectedPlain.toLong()
+                if (onBytesVerified != null && verifiedBytes - lastReported >= 512L * 1024L) {
+                    lastReported = verifiedBytes
+                    onBytesVerified(verifiedBytes)
+                }
+            }
+            if (input.read() != -1) return false
+            onBytesVerified?.invoke(verifiedBytes)
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            false
+        } finally {
+            Arrays.fill(headerBytes, 0.toByte())
+            fek?.let { Arrays.fill(it, 0.toByte()) }
+            cipherBuf?.let { Arrays.fill(it, 0.toByte()) }
+            plainBuf?.let { Arrays.fill(it, 0.toByte()) }
+        }
+    }
+
+    /**
+     * Streams decrypted plaintext into SHA-256 strictly in O(1) RAM for duplicate detection.
+     */
+    fun computePlaintextSha256(
+        file: File,
+        masterKey: ByteArray,
+        isCancelled: () -> Boolean = { false }
+    ): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(DEFAULT_CHUNK_SIZE)
+        return try {
+            RandomAccessReader(file, masterKey).use { reader ->
+                if (reader.plaintextLength == 0L) {
+                    reader.verifyEmptyFinalChunkIfNeeded()
+                } else {
+                    var offset = 0L
+                    while (offset < reader.plaintextLength) {
+                        if (isCancelled()) throw CancellationException("Operazione annullata.")
+                        val read = reader.readAt(offset, buf, 0, buf.size)
+                        if (read <= 0) break
+                        digest.update(buf, 0, read)
+                        offset += read.toLong()
+                    }
+                }
+            }
+            digest.digest()
+        } finally {
+            Arrays.fill(buf, 0.toByte())
+        }
+    }
+
     class RandomAccessReader(file: File, masterKey: ByteArray) : Closeable {
         private val raf: RandomAccessFile
         private val header: Header
@@ -262,8 +447,9 @@ object ChunkedVaultCrypto {
         private val ciphertextChunkStride: Long
         private val expectedFileSize: Long
 
-        private var cachedChunkIndex: Long = -1L
-        private var cachedPlaintext: ByteArray? = null
+        // Bounded 8-chunk LRU cache + reusable scratch buffer to reduce re-decryption & GC churn during Media3 seeks.
+        private val chunkCache = LinkedHashMap<Long, ByteArray>(16, 0.75f, true)
+        private val scratchCipherBuffer: ByteArray
         private var closed = false
 
         val plaintextLength: Long
@@ -311,6 +497,7 @@ object ChunkedVaultCrypto {
 
                 fek = deriveFileKey(masterKey, header.fileSalt)
                 secretKey = SecretKeySpec(fek, "AES")
+                scratchCipherBuffer = ByteArray(header.chunkSize + GCM_TAG_BYTES)
             } catch (t: Throwable) {
                 raf.close()
                 throw t
@@ -356,14 +543,17 @@ object ChunkedVaultCrypto {
         }
 
         private fun getChunkPlaintext(chunkIndex: Long): ByteArray {
-            val cached = cachedPlaintext
-            if (cached != null && cachedChunkIndex == chunkIndex) {
-                return cached
-            }
+            chunkCache[chunkIndex]?.let { return it }
             val decrypted = decryptChunk(chunkIndex)
-            cached?.let { Arrays.fill(it, 0.toByte()) }
-            cachedPlaintext = decrypted
-            cachedChunkIndex = chunkIndex
+            chunkCache[chunkIndex] = decrypted
+            while (chunkCache.size > MAX_CACHED_CHUNKS) {
+                val eldest = chunkCache.entries.iterator()
+                if (eldest.hasNext()) {
+                    val evicted = eldest.next().value
+                    Arrays.fill(evicted, 0.toByte())
+                    eldest.remove()
+                }
+            }
             return decrypted
         }
 
@@ -379,27 +569,31 @@ object ChunkedVaultCrypto {
             }
             val cipherLen = expectedPlainLen + GCM_TAG_BYTES
             val filePos = HEADER_SIZE.toLong() + chunkIndex * ciphertextChunkStride
-            val cipherBytes = ByteArray(cipherLen)
 
             raf.seek(filePos)
-            raf.readFully(cipherBytes)
+            raf.readFully(scratchCipherBuffer, 0, cipherLen)
 
             val nonce = buildNonce(header.noncePrefix, chunkIndex)
             val aad = buildAad(chunkIndex, isFinal)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, nonce))
             cipher.updateAAD(aad)
-            return cipher.doFinal(cipherBytes)
+            return cipher.doFinal(scratchCipherBuffer, 0, cipherLen)
         }
 
         override fun close() {
             if (closed) return
             closed = true
-            cachedPlaintext?.let { Arrays.fill(it, 0.toByte()) }
-            cachedPlaintext = null
+            for (cached in chunkCache.values) {
+                Arrays.fill(cached, 0.toByte())
+            }
+            chunkCache.clear()
+            Arrays.fill(scratchCipherBuffer, 0.toByte())
             Arrays.fill(fek, 0.toByte())
             raf.close()
         }
     }
+
+    private const val MAX_CACHED_CHUNKS = 8
 
     private fun deriveFileKey(masterKey: ByteArray, fileSalt: ByteArray): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")

@@ -46,7 +46,9 @@ data class ImportProgress(
     val processedFiles: Int,
     val totalFiles: Int,
     val createdFolders: Int,
-    val currentFileName: String
+    val currentFileName: String,
+    val bytesTransferred: Long = 0L,
+    val totalBytes: Long = 0L
 )
 
 /**
@@ -107,5 +109,27 @@ object TreeImportPlanner {
         }
 
         return BulkImportPlan(folders = folders, files = files)
+    }
+
+    /**
+     * Deletes genuinely empty folders deepest-first after source files have been deleted.
+     * Any folder that still contains files, subfolders, .nomedia, or failed items is left intact,
+     * along with all of its ancestors.
+     */
+    fun pruneEmptyFoldersBottomUp(
+        foldersParentFirst: List<PlannedFolder>,
+        listChildren: (String) -> List<ExternalTreeNode>,
+        deleteFolder: (String) -> Boolean
+    ): Int {
+        var deletedCount = 0
+        for (folder in foldersParentFirst.asReversed()) {
+            val remaining = listChildren(folder.tempKey)
+            if (remaining.isEmpty()) {
+                if (deleteFolder(folder.tempKey)) {
+                    deletedCount += 1
+                }
+            }
+        }
+        return deletedCount
     }
 }

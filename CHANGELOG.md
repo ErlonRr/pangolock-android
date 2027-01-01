@@ -5,6 +5,55 @@ All notable changes to **Pangolock (Encrypted Files)** will be documented in thi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2027-01-01
+
+### Added
+- **50 GB+ Engine & Media Performance**:
+  - Off-main-thread `recomputeVisibleState` (`Dispatchers.Default`) with cancellable `recomputeJob`, 120 ms search debounce, and cached vault metrics.
+  - Analytical `O(N)` storage size calculation and `O(F+N)` memoized cycle-safe `computeRecursiveFolderStats`.
+  - Off-main-thread `ImageDecoder` decoding (API 28+, automatic EXIF rotation, 4096 px OOM cap, software allocator) with sampled `BitmapFactory` fallback on API 26–27.
+  - 32 MiB byte-budget image preload (`±1` neighbors) with zero synchronous `Bitmap.recycle()`.
+  - Single-pass video `MediaMetadataRetriever` extraction, byte-level import progress reporting, and bounded 8-chunk LRU cache + reusable zeroed scratch cipher buffer in `ChunkedVaultCrypto.RandomAccessReader`.
+- **Vault Doctor (stealth-safe)**:
+  - Storage breakdown by media type + Top-25 largest files (zero I/O).
+  - Quick, Deep AES-GCM chunk-tag integrity audit, and external SAF backup integrity verification (password-verified).
+  - 2-phase SHA-256 duplicate finder strictly scoped to the active vault's `VaultIndex` (never scans `blobs/` or `thumbs/` globally).
+  - Stale `.tmp`/`.bak` cleanup and active-vault-only thumbnail maintenance.
+- **Encrypted Private Notes & Immersive Reader**:
+  - Full-screen hardened `.txt`/`.md` note editor (`≤ 256 KiB`) strictly in RAM under `FLAG_SECURE` and incognito IME — create new notes from the Add sheet or edit existing notes from the reader menu.
+  - Tap-to-immerse chrome toggle in `PdfViewerDialog` and `DocumentViewerDialog`, plus streamlined reader top bar (`Close`, `Search`, `Aa` style popover, `⋮` overflow menu).
+- **File Manager Parity**:
+  - Cycle-safe hierarchical **Move folder…** action on `FolderCard`.
+  - Floating obsidian bottom action dock during multi-select (`Favorite`, `Move`, `Export`, `Delete`, plus `Rename`/`Info` for single selection), giving 3-col Compact Grid full parity.
+  - **Batch plaintext export** of selected items with explicit unencrypted-copy warning dialog.
+- **Flagship Full-Screen Media Gestures**:
+  - **Pull-down-to-dismiss** on unzoomed Photos and Videos (smooth scale + backdrop fade, release past `120dp` closes).
+  - **Continuous `±1` swipe carousel** and **90° rotation** in `ImageViewerDialog`.
+  - **Vertical edge drags** for screen brightness (left 30%, restored on dispose) and media volume (right 30%) with in-tree frosted obsidian HUD pills (never Toast/Popup), plus **press-and-hold temporary `2×` speed** (`2× ▸▸` pill) in `VideoPlayerDialog`.
+- **Micro-Polish & Localization**:
+  - Subtle system-respecting haptics on unlock/lock (`CONFIRM`/`REJECT`, API 30+), long-press selection, and fast-scroller boundary ticks — **strictly never** on the 5-tap stealth footer.
+  - Collapsible `VaultHeroCard` persisted per vault.
+  - Localized all remaining hardcoded UI strings and added 60 new `v2.3.0` keys across `en`, `it`, `es`, `fr`, `de`, `zh`, and `ru` (421 keys verified identical).
+  - **In-app Language selector in Settings**: switch between **System default** and any of the 7 built-in languages (`English`, `Italiano`, `Español`, `Français`, `Deutsch`, `简体中文`, `Русский`) directly inside Pangolock on Android 8–16 via `AppCompatDelegate.setApplicationLocales` (keeps the vault unlocked across switches; `AppLocalesMetadataHolderService` persists locale on API 26–32).
+- **Unit tests**: extended `ChunkedVaultCryptoTest` (+3 tests) and `VaultOrganizerTest` (+4 tests).
+
+### Security
+- **Per-vault encrypted preferences**: view, sort, hero-collapse, and filter-scope preferences are now persisted strictly inside each vault's encrypted `index.enc` / `slots/<uuid>.idx` so hidden vault settings never bleed into global `vault_prefs.json`.
+- **Monotonic brute-force lockout**: unlock lockout now combines `SystemClock.elapsedRealtime()` with `Settings.Global.BOOT_COUNT` to resist wall-clock rollback tampering.
+- **Offline Failed Unlock Log (Primary vault only)**: strictly local, zero-camera ring buffer of the last 20 failed unlock events with discreet banner and clearable log dialog.
+
+## [2.2.0] - 2027-01-01
+
+### Added
+- **Verified delete-originals-after-import (zero extra permissions)**:
+  - New Settings policy **Originals after import**: **`Keep`**, **`Ask`** *(default)*, or **`Auto delete`**.
+  - Strict anti-data-loss ordering: originals are queued for deletion **only after** `FCV1` encryption completes, the encrypted `.fcv` blob is verified on disk (`>= HEADER_SIZE + GCM_TAG_BYTES`), and the encrypted catalog (`index.enc` / `slots/<uuid>.idx`) is committed atomically.
+  - Supports **SAF direct deletion** (`DocumentsContract.deleteDocument`) for file and folder-tree imports, plus a single native Android 11+ **`MediaStore.createDeleteRequest`** confirmation fallback for Gallery / `MediaDocumentsProvider` URIs.
+  - **Bottom-up empty folder pruning** (`TreeImportPlanner.pruneEmptyFoldersBottomUp`): when importing folder trees and deleting originals, only genuinely empty subfolders are removed; folders containing failed or skipped items (including `.nomedia`) stay intact.
+  - Reports an honest summary if any shared (`ACTION_SEND`) or source-app-protected file could not be removed.
+- **Unit tests**: added `pruneEmptyFoldersBottomUp` tests in `TreeImportPlannerTest`.
+- **Full 7-language localization**: added 18 new `v2.2.0` strings across `en`, `it`, `es`, `fr`, `de`, `zh`, and `ru`.
+
 ## [2.1.0] - 2026-12-28
 
 ### Added

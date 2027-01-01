@@ -1,8 +1,10 @@
 package com.localvault.pangolock.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,13 +28,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -91,12 +98,16 @@ fun DocumentViewerDialog(
     onPositionChanged: (Int, Int) -> Unit = { _, _ -> },
     onToggleFavorite: () -> Unit = {},
     onDelete: () -> Unit = {},
+    onEditNote: (() -> Unit)? = null,
     onClose: () -> Unit
 ) {
     var fontSizeSp by remember(item.id) { mutableFloatStateOf(15f) }
     var searchVisible by remember(item.id) { mutableStateOf(false) }
     var searchQuery by remember(item.id) { mutableStateOf("") }
     var sepiaMode by remember { mutableStateOf(false) }
+    var chromeVisible by remember(item.id) { mutableStateOf(true) }
+    var showStyleMenu by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
@@ -159,6 +170,8 @@ fun DocumentViewerDialog(
                 .fillMaxSize()
                 .background(pageBg)
         ) {
+            AnimatedVisibility(visible = chromeVisible || searchVisible) {
+            Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -190,99 +203,163 @@ fun DocumentViewerDialog(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (supportsFontControls) {
-                    IconButton(
-                        onClick = {
-                            interactionTick += 1
-                            sepiaMode = !sepiaMode
-                        },
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Palette,
-                            contentDescription = stringResource(R.string.doc_sepia_mode),
-                            tint = if (sepiaMode) VaultColors.Primary else VaultColors.TextPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    Text(
-                        text = "A-",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (fontSizeSp > 12f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = fontSizeSp > 12f) {
-                                interactionTick += 1
-                                fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f)
-                            }
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                    )
-                    Text(
-                        text = "A+",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (fontSizeSp < 24f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = fontSizeSp < 24f) {
-                                interactionTick += 1
-                                fontSizeSp = (fontSizeSp + 2f).coerceAtMost(24f)
-                            }
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                    )
-                }
                 IconButton(
                     onClick = {
                         interactionTick += 1
                         searchVisible = !searchVisible
                         if (!searchVisible) searchQuery = ""
-                    },
-                    modifier = Modifier.size(34.dp)
+                    }
                 ) {
                     Icon(
                         imageVector = if (searchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
                         contentDescription = stringResource(R.string.doc_search_cd),
                         tint = if (searchVisible) VaultColors.Primary else VaultColors.TextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = if (item.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
-                        contentDescription = stringResource(if (item.isFavorite) R.string.fav_remove else R.string.fav_add),
-                        tint = if (item.isFavorite) Color(0xFFFBBF24) else VaultColors.TextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                if (supportsFontControls) {
+                    Box {
+                        Text(
+                            text = "Aa",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (sepiaMode) VaultColors.Primary else VaultColors.TextPrimary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    interactionTick += 1
+                                    showStyleMenu = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                        DropdownMenu(
+                            expanded = showStyleMenu,
+                            onDismissRequest = { showStyleMenu = false },
+                            containerColor = VaultColors.SurfaceElevated
+                        ) {
+                            Text(
+                                text = stringResource(R.string.doc_text_style),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VaultColors.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "A−",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (fontSizeSp > 12f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(VaultColors.Surface)
+                                        .clickable(enabled = fontSizeSp > 12f) {
+                                            interactionTick += 1
+                                            fontSizeSp = (fontSizeSp - 2f).coerceAtLeast(12f)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                                Text(
+                                    text = "${fontSizeSp.toInt()}sp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VaultColors.TextSecondary
+                                )
+                                Text(
+                                    text = "A+",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (fontSizeSp < 24f) VaultColors.TextPrimary else VaultColors.TextSecondary.copy(alpha = 0.4f),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(VaultColors.Surface)
+                                        .clickable(enabled = fontSizeSp < 24f) {
+                                            interactionTick += 1
+                                            fontSizeSp = (fontSizeSp + 2f).coerceAtMost(24f)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.doc_sepia_mode), color = VaultColors.TextPrimary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Palette,
+                                        contentDescription = null,
+                                        tint = if (sepiaMode) VaultColors.Primary else VaultColors.TextSecondary
+                                    )
+                                },
+                                onClick = {
+                                    interactionTick += 1
+                                    sepiaMode = !sepiaMode
+                                    showStyleMenu = false
+                                }
+                            )
+                        }
+                    }
                 }
-                IconButton(
-                    onClick = {
+                Box {
+                    IconButton(onClick = {
                         interactionTick += 1
-                        showInfoDialog = true
-                    },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = stringResource(R.string.info_dialog_title),
-                        tint = VaultColors.TextPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        interactionTick += 1
-                        showDeleteDialog = true
-                    },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = stringResource(R.string.common_delete),
-                        tint = VaultColors.TextPrimary,
-                        modifier = Modifier.size(19.dp)
-                    )
+                        showOverflowMenu = true
+                    }) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = null,
+                            tint = VaultColors.TextPrimary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showOverflowMenu,
+                        onDismissRequest = { showOverflowMenu = false },
+                        containerColor = VaultColors.SurfaceElevated
+                    ) {
+                        if (onEditNote != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.note_edit_menu), color = VaultColors.TextPrimary) },
+                                leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = VaultColors.Primary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    onEditNote()
+                                }
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(if (item.isFavorite) R.string.fav_remove else R.string.fav_add),
+                                    color = VaultColors.TextPrimary
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (item.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = null,
+                                    tint = if (item.isFavorite) Color(0xFFFBBF24) else VaultColors.TextSecondary
+                                )
+                            },
+                            onClick = {
+                                showOverflowMenu = false
+                                onToggleFavorite()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.info_dialog_title), color = VaultColors.TextPrimary) },
+                            leadingIcon = { Icon(Icons.Outlined.Info, null, tint = VaultColors.TextSecondary) },
+                            onClick = {
+                                showOverflowMenu = false
+                                showInfoDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_delete), color = VaultColors.Danger) },
+                            leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = VaultColors.Danger) },
+                            onClick = {
+                                showOverflowMenu = false
+                                showDeleteDialog = true
+                            }
+                        )
+                    }
                 }
             }
 
@@ -349,7 +426,22 @@ fun DocumentViewerDialog(
             }
 
             HorizontalDivider(color = VaultColors.Border)
+            }
+            }
 
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(item.id) {
+                        detectTapGestures(
+                            onTap = {
+                                chromeVisible = !chromeVisible
+                                if (chromeVisible) interactionTick += 1
+                            }
+                        )
+                    }
+            ) {
             when (document) {
                 is ParsedDocument.TextDoc -> {
                     val activeLineIdx = matchIndices.getOrNull(
@@ -370,7 +462,7 @@ fun DocumentViewerDialog(
                             interactionTick += 1
                             onPositionChanged(idx, 0)
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 is ParsedDocument.WordDoc -> {
@@ -393,7 +485,7 @@ fun DocumentViewerDialog(
                             interactionTick += 1
                             onPositionChanged(idx, 0)
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 is ParsedDocument.SpreadsheetDoc -> SpreadsheetDocumentBody(
@@ -406,8 +498,9 @@ fun DocumentViewerDialog(
                         interactionTick += 1
                         onPositionChanged(scrollIdx, sheetIdx)
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxSize()
                 )
+            }
             }
         }
     }

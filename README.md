@@ -15,7 +15,7 @@ Named <strong>Pangolock</strong> on your phone for everyday discretion, with bui
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-2.1.0-2DD4BF?style=flat-square" alt="Version 2.1.0" />
+  <img src="https://img.shields.io/badge/Version-2.3.0-2DD4BF?style=flat-square" alt="Version 2.3.0" />
   <img src="https://img.shields.io/badge/AES--256--GCM-FCV1-38BDF8?style=flat-square" alt="AES-256-GCM" />
   <img src="https://img.shields.io/badge/Stealth-Multi--Vault-0EA5E9?style=flat-square" alt="Stealth Multi-Vault" />
   <img src="https://img.shields.io/badge/Languages-7-334155?style=flat-square" alt="7 Languages" />
@@ -40,28 +40,30 @@ Named <strong>Pangolock</strong> on your phone for everyday discretion, with bui
 ## Features
 
 ### 100% Built-in RAM-Only Players & Readers
-- **Video Player (Media3 / ExoPlayer)** — Streams directly from encrypted chunks (`vault://`) with `O(1)` seek on multi-GB videos, frosted Play/Pause overlay, `-10s` / `+10s` fade seek zones, horizontal swipe to switch videos, `1×–4×` pinch-to-zoom & pan, Fit/Fill, playback speed (`0.75×–2×`), 1-tap rotate, touch-lock, and automatic screen-on only while playing.
+- **Video Player (Media3 / ExoPlayer)** — Streams directly from encrypted chunks (`vault://`) with `O(1)` seek and an 8-chunk LRU cache on multi-GB videos, frosted Play/Pause overlay, `-10s` / `+10s` fade seek zones, horizontal swipe to switch videos, pull-down-to-dismiss, vertical edge brightness/volume drags with in-tree HUD pills, press-and-hold temporary `2×` speed, `1×–4×` pinch-to-zoom & pan, Fit/Fill, playback speed (`0.75×–2×`), 1-tap rotate, touch-lock, and automatic screen-on only while playing.
 - **Audio Player** — Integrated Media3 playback with a docked mini-player bar and expandable player sheet (`-10s` / `+10s`, seek slider, play/pause, stop).
-- **Photo Viewer** — Decoded directly in RAM with 3-slot `±1` neighbor preload for instant swiping, `1×–5×` pinch-to-zoom, double-tap zoom, clamped panning, tap-to-toggle vertical side-fade `<` / `>` buttons, and quick Favorite / Info / Delete actions.
-- **PDF Viewer** — Native Android `PdfRenderer` backed by kernel `Os.memfd_create` on API 30+ (proxy descriptor fallback on older Android), smooth vertical scroll + pinch-to-zoom, **Night / dark-invert mode**, tappable jump-to-page, and overlay fast scroller.
-- **Document Reader (`DOCX`, `XLSX`, `TXT`/code)** — Zero-dependency RAM-only parser with ZIP-bomb & XXE limits, inline **search highlighting** with `↑ / ↓` match jump, font-size controls, **Sepia reading mode**, DOCX headings/bullets/tables, multi-sheet XLSX tables, and fast scroller.
+- **Photo Viewer** — Off-main-thread `ImageDecoder` decode (EXIF rotation, 4096 px cap) with 32 MiB byte-budget `±1` neighbor preload for continuous swipe carousel, pull-down-to-dismiss, 90° rotate, `1×–5×` pinch-to-zoom, double-tap zoom, clamped panning, tap-to-toggle vertical side-fade `<` / `>` buttons, and quick Favorite / Info / Delete actions.
+- **PDF Viewer** — Native Android `PdfRenderer` backed by kernel `Os.memfd_create` on API 30+ (proxy descriptor fallback on older Android), smooth vertical scroll + pinch-to-zoom, tap-to-immerse chrome, **Night / dark-invert mode**, tappable jump-to-page, and overlay fast scroller.
+- **Document Reader & Private Notes (`DOCX`, `XLSX`, `TXT`/`.md`)** — Zero-dependency RAM-only parser with ZIP-bomb & XXE limits, inline **search highlighting** with `↑ / ↓` match jump, tap-to-immerse chrome, streamlined `Aa` style popover (`A−`/`A+` + **Sepia reading mode**), DOCX headings/bullets/tables, multi-sheet XLSX tables, and an encrypted in-app `.txt`/`.md` note editor (`≤ 256 KiB`, incognito IME).
 
 ### Stealth Multi-Vault (`v2.0.0+`)
 - **Up to 10 independent vaults** sharing random-UUID `blobs/` while isolating headers (`slots/<uuid>.hdr`), encrypted catalogs (`slots/<uuid>.idx`), per-vault storage usage counters, and backups.
-- **Hidden trigger** — Tap `Pangolock v2.1.0 ⓘ` at the bottom of **either the Unlock screen or Settings** once for harmless app info, or **5× rapidly** to create a new hidden vault (or restore an encrypted backup into one).
+- **Hidden trigger** — Tap `Pangolock v2.3.0 ⓘ` at the bottom of **either the Unlock screen or Settings** once for harmless app info, or **5× rapidly** to create a new hidden vault (or restore an encrypted backup into one).
 - **Primary-only biometrics** — Hardware fingerprint/face unlock always opens the primary vault only; secondary vaults never bind biometric keys.
 - **Parallel constant-timing unlock** — Evaluates all vault headers concurrently without storing any password or hash. Prevents duplicate passwords across vaults.
 
 ### Encrypted Previews & Smart Organization
 - **Folder-scoped recursive filters & always-visible breadcrumbs** — Filter chips (`All`, `Favorites`, `Video`, `Audio`, `Photos`, `Files`) and search operate recursively inside the current folder subtree by default, with live subtree counts, relative subfolder paths, and a 1-tap `This folder ↔ All vault` switch.
 - **Pixel-safe overlay fast scroller** — Single-edge draggable scrollbar (configurable **Right / Left**) with floating `% + context` pill, zero layout-width loss, and bounded gesture exclusion.
-- **Smart organization** — Sorting (`Newest`, `Name A–Z`, `Size`, `Type`), 3-mode view toggle (`List → 2-col Cards → 3-col Compact Grid`), recursive folder sizes, Favorites (`★`), multi-select, and hierarchical Move picker.
+- **Smart organization** — Sorting (`Newest`, `Name A–Z`, `Size`, `Type`), 3-mode view toggle (`List → 2-col Cards → 3-col Compact Grid`), recursive folder sizes, collapsible vault summary header, Favorites (`★`), floating multi-select bottom action dock, cycle-safe folder move, batch plaintext export (with warning), and hierarchical Move picker.
+- **Vault Doctor (stealth-safe)** — Storage breakdown, Top-25 largest files, Quick/Deep AES-GCM chunk-tag integrity audit, external SAF backup verification, active-vault-only SHA-256 duplicate finder, stale `.tmp`/`.bak` cleanup, and active-vault thumbnail maintenance.
 - **Encrypted thumbnails** — Lightweight `256×256` WebP previews (photos, videos, PDF, DOCX, XLSX, TXT) encrypted in `vault/thumbs/` and cached in a bounded 16 MiB RAM LRU cache cleared on lock.
 - **Share to Pangolock** — Accepts `ACTION_SEND` and `ACTION_SEND_MULTIPLE` intents and queues shared files until unlocked.
 
 ### 50 GB+ Offline Background Transfers & Backups
 - **Background transfer service** (`VaultTransferService`) with `PARTIAL_WAKE_LOCK` and privacy-safe `VISIBILITY_SECRET` notification (zero filenames exposed) keeps large imports, backups, restores, and exports running with the screen locked or app switched.
 - **Recursive bulk folder import** — Import entire nested directory trees via Storage Access Framework while preserving folder structure.
+- **Verified delete originals after import (`v2.2.0`)** — Configurable **Keep / Ask / Auto delete** policy with zero extra storage permissions. Deletes originals (and genuinely empty imported subfolders bottom-up) **only after** `.fcv` encryption verification and atomic index commit, using Android 11+ `MediaStore.createDeleteRequest` fallback when needed for Gallery items.
 - **Incremental encrypted backup & restore** — Copies only new or changed `.fcv` blobs via 256 KiB streaming buffers to internal storage, SD cards, or USB-C drives. Fully resumable, strips device-local biometric keys, verifies Master Password before restoring, and avoids 4 GB ZIP limits.
 - **On-demand plaintext export** — Stream-decrypt any single file or nested folder tree when you need an unencrypted copy.
 
@@ -69,12 +71,12 @@ Named <strong>Pangolock</strong> on your phone for everyday discretion, with bui
 - **`FLAG_SECURE` everywhere** — Applied to `MainActivity` and every `Dialog` / `ModalBottomSheet` window via `HardenDialogWindow` (blocks screenshots, screen recordings, and app-switcher previews).
 - **OS & Google scraping blocked** — Incognito keyboard (`IME_FLAG_NO_PERSONALIZED_LEARNING`), anti-clipboard `OutlinedSecureTextField`, blocked Autofill, ContentCapture, Assistant/Gemini screen context, non-tool Accessibility (`ACCESSIBILITY_DATA_SENSITIVE_YES`), and `allowAudioPlaybackCapture="false"`.
 - **No cloud backup leakage** — `android:allowBackup="false"` plus strict `dataExtractionRules` and `fullBackupContent` exclusions.
-- **Hardware-gated biometrics & auto-lock** — Class 3 `BIOMETRIC_STRONG` (`CryptoObject`, `StrongBox` with TEE fallback) or API 30+ `DEVICE_CREDENTIAL`, configurable auto-lock delay (`Immediate`, `30 sec`, `2 min`), instant lock on `ACTION_SCREEN_OFF` (stopping decrypted media even during transfers), `EmojiCompatInitializer` & `ProfileInstallReceiver` stripped, and R8 release minification enabled.
+- **Hardware-gated biometrics, OpSec & auto-lock** — Class 3 `BIOMETRIC_STRONG` (`CryptoObject`, `StrongBox` with TEE fallback) or API 30+ `DEVICE_CREDENTIAL`, per-vault encrypted UI prefs inside `index.enc`/`slots/<uuid>.idx`, monotonic `elapsedRealtime() + BOOT_COUNT` brute-force lockout, strictly local zero-camera Failed Unlock Log (primary vault only), configurable auto-lock delay (`Immediate`, `30 sec`, `2 min`), instant lock on `ACTION_SCREEN_OFF` (stopping decrypted media even during transfers), `EmojiCompatInitializer` & `ProfileInstallReceiver` stripped, and R8 release minification enabled.
 - **MVK-sealed RAM resume checkpoint (2-min TTL)** — Instant screen-off lock (`0s`) stays intact; passive locks seal only minimal opaque pointers in RAM under `(MVK, AAD = vaultId)` (zero filenames, zero `searchQuery`, zero disk writes) so re-unlocking the same vault returns to the exact video timestamp (**paused**), PDF page, or document scroll. Unlocking a different vault silently destroys the checkpoint.
 - **Opt-in Panic Shake-to-Lock** — Shake twice firmly to lock immediately and burn the resume checkpoint (OFF by default, zero extra permissions).
 
 ### 7 Languages Built In
-Automatically follows your system language (with Android 13+ per-app language picker support), falling back to English:
+Automatically follows your system language, falls back to English, and includes an **in-app Language selector inside Settings** (`System default` or any language below, keeping your vault unlocked when switching; also supports Android 13+ per-app language picker):
 
 `English` · `Italiano` · `Español` · `Français` · `Deutsch` · `简体中文` · `Русский`
 
@@ -186,5 +188,5 @@ Then build the signed, R8-minified release APK (~3.6 MB) with `./gradlew assembl
 ## More Documentation
 
 - [SECURITY.md](SECURITY.md) — Security design details, verification steps, and vulnerability reporting.
-- [CHANGELOG.md](CHANGELOG.md) — Full release history through `v2.1.0`.
+- [CHANGELOG.md](CHANGELOG.md) — Full release history through `v2.3.0`.
 - [LICENSE](LICENSE) — MIT License.

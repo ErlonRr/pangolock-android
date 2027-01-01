@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -26,8 +27,10 @@ import com.localvault.pangolock.crypto.ChunkedVaultCrypto
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.Arrays
 import java.util.Collections
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Semaphore
 
 /**
@@ -205,6 +208,74 @@ class ThumbnailStore(context: Context) {
         }
     }
 
+    fun hasThumbnail(itemId: String): Boolean =
+        isValidThumbId(itemId) && thumbFile(itemId).isFile
+
+    fun clearFailedIds() {
+        failedIds.clear()
+    }
+
+    fun calculateThumbnailsBytesForItems(itemIds: Set<String>): Long {
+        var total = 0L
+        for (id in itemIds) {
+            if (!isValidThumbId(id)) continue
+            val f = thumbFile(id)
+            if (f.isFile) total += f.length()
+        }
+        return total
+    }
+
+    /**
+     * Deletes encrypted thumbnails strictly for the given active vault item IDs.
+     * Never scans thumbs/ globally so hidden vaults are never affected or leaked.
+     */
+    fun clearDiskThumbnailsForItems(itemIds: Set<String>): Int {
+        var deleted = 0
+        for (id in itemIds) {
+            if (!isValidThumbId(id)) continue
+            failedIds.remove(id)
+            memoryCache.remove(id)
+            val f = thumbFile(id)
+            if (f.isFile && f.delete()) deleted += 1
+        }
+        return deleted
+    }
+
+    fun storePreDecodedThumbnail(rawBitmap: Bitmap, itemId: String, masterKey: ByteArray) {
+        if (!isValidThumbId(itemId)) {
+            rawBitmap.recycle()
+            return
+        }
+        runCatching {
+            compressEncryptAndStore(rawBitmap, itemId, masterKey, cacheInMemory = false)
+        }
+    }
+
+    fun generateMissingThumbnails(
+        items: List<VaultItem>,
+        blobProvider: (VaultItem) -> File,
+        masterKey: ByteArray,
+        onProgress: (Int, Int, String) -> Unit,
+        isCancelled: () -> Boolean
+    ): Int {
+        failedIds.clear()
+        val eligible = items.filter { item ->
+            val docKind = DocumentParser.detectKind(item)
+            val isSupported = item.mediaType == VaultMediaType.IMAGE ||
+                item.mediaType == VaultMediaType.VIDEO ||
+                docKind != DocumentKind.UNSUPPORTED
+            isSupported && isValidThumbId(item.id) && !thumbFile(item.id).isFile
+        }
+        var generated = 0
+        eligible.forEachIndexed { idx, item ->
+            if (isCancelled()) throw CancellationException("Operazione annullata.")
+            onProgress(idx, eligible.size, item.name)
+            val bmp = loadOrGenerateBitmap(item, blobProvider(item), masterKey)
+            if (bmp != null) generated += 1
+        }
+        return generated
+    }
+
     fun deleteThumbnail(itemId: String) {
         if (!isValidThumbId(itemId)) return
         failedIds.remove(itemId)
@@ -233,18 +304,68 @@ class ThumbnailStore(context: Context) {
     }
 
     private fun decodeSampledImageFromEncryptedBlob(blobFile: File, masterKey: ByteArray): Bitmap? {
-        val plaintext = ChunkedVaultCrypto.decryptToBytes(blobFile, masterKey)
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-            val sampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            BitmapFactory.decodeByteArray(plaintext, 0, plaintext.size, decodeOpts)
-        } finally {
-            Arrays.fill(plaintext, 0.toByte())
+        // Stream via RandomAccessReader to remove the old 32 MiB full-file RAM ceiling.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val fromDecoder = runCatching {
+                ChunkedVaultCrypto.RandomAccessReader(blobFile, masterKey).use { reader ->
+                    if (reader.plaintextLength <= 0L || reader.plaintextLength > 128L * 1024L * 1024L) {
+                        return@use null
+                    }
+                    val bytes = ByteArray(reader.plaintextLength.toInt())
+                    try {
+                        var off = 0L
+                        while (off < reader.plaintextLength) {
+                            val read = reader.readAt(off, bytes, off.toInt(), (reader.plaintextLength - off).toInt())
+                            if (read <= 0) break
+                            off += read.toLong()
+                        }
+                        val source = ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))
+                        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                            val w = info.size.width
+                            val h = info.size.height
+                            val maxDim = maxOf(w, h)
+                            if (maxDim > THUMB_SIZE_PX) {
+                                val ratio = THUMB_SIZE_PX.toFloat() / maxDim.toFloat()
+                                decoder.setTargetSize(
+                                    (w * ratio).toInt().coerceAtLeast(1),
+                                    (h * ratio).toInt().coerceAtLeast(1)
+                                )
+                            }
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                        }
+                    } finally {
+                        Arrays.fill(bytes, 0.toByte())
+                    }
+                }
+            }.getOrNull()
+            if (fromDecoder != null) return fromDecoder
         }
+
+        // Fallback API 26-27: streaming InputStream over RandomAccessReader.
+        fun openReaderStream(): InputStream {
+            val reader = ChunkedVaultCrypto.RandomAccessReader(blobFile, masterKey)
+            return object : InputStream() {
+                private var pos = 0L
+                override fun read(): Int {
+                    val b = ByteArray(1)
+                    val r = read(b, 0, 1)
+                    return if (r <= 0) -1 else b[0].toInt() and 0xFF
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    val r = reader.readAt(pos, b, off, len)
+                    if (r > 0) pos += r.toLong()
+                    return r
+                }
+                override fun close() {
+                    runCatching { reader.close() }
+                }
+            }
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openReaderStream().use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight) }
+        return openReaderStream().use { BitmapFactory.decodeStream(it, null, decodeOpts) }
     }
 
     private fun decodeVideoFrameBitmapFromUri(context: Context, uri: Uri): Bitmap? {
@@ -254,6 +375,20 @@ class ThumbnailStore(context: Context) {
             extractBestVideoFrame(retriever)
         } catch (_: Exception) {
             null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    internal fun extractVideoMetadataAndFrame(context: Context, uri: Uri): Pair<Long?, Bitmap?> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            val frame = extractBestVideoFrame(retriever)
+            dur to frame
+        } catch (_: Exception) {
+            null to null
         } finally {
             runCatching { retriever.release() }
         }

@@ -29,9 +29,13 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LockClock
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -57,6 +61,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -89,7 +95,11 @@ import com.localvault.pangolock.R
 import com.localvault.pangolock.crypto.BiometricAvailability
 import com.localvault.pangolock.crypto.VaultKeyManager
 import com.localvault.pangolock.data.BackupInspection
+import com.localvault.pangolock.data.DeleteAfterImportPolicy
+import com.localvault.pangolock.data.FailedUnlockEvent
 import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +108,7 @@ fun SettingsScreen(
     totalFolderCount: Int,
     totalItemCount: Int,
     isPrimaryVault: Boolean,
+    failedUnlockLog: List<FailedUnlockEvent>,
     canCreateHiddenVault: Boolean,
     isBiometricEnabled: Boolean,
     autoPromptBiometric: Boolean,
@@ -105,7 +116,9 @@ fun SettingsScreen(
     readingKeepScreenSeconds: Int,
     fastScrollOnLeft: Boolean,
     panicShakeLock: Boolean,
+    deleteAfterImportPolicy: DeleteAfterImportPolicy,
     showThumbnails: Boolean,
+    selectedLanguageTag: String?,
     biometricAvailability: BiometricAvailability,
     biometricStatusError: String?,
     isBusy: Boolean,
@@ -121,14 +134,18 @@ fun SettingsScreen(
     onToggleBiometric: (Boolean) -> Unit,
     onToggleAutoPromptBiometric: (Boolean) -> Unit,
     onToggleShowThumbnails: (Boolean) -> Unit,
+    onSelectLanguage: (String?) -> Unit,
     onSelectAutoLockDelay: (Int) -> Unit,
     onSelectReadingKeepScreen: (Int) -> Unit,
     onSelectFastScrollOnLeft: (Boolean) -> Unit,
     onTogglePanicShakeLock: (Boolean) -> Unit,
+    onSelectDeleteAfterImportPolicy: (DeleteAfterImportPolicy) -> Unit,
     onOpenBiometricSettings: () -> Unit,
     onChangeMasterPassword: (String, String) -> Unit,
     onClearPasswordChangeState: () -> Unit,
     onStartEncryptedBackup: () -> Unit,
+    onOpenVaultDoctor: () -> Unit,
+    onClearFailedUnlockLog: () -> Unit,
     onCreateHiddenVault: (String) -> Unit,
     onClearHiddenVaultError: () -> Unit,
     onPickHiddenRestoreBackup: () -> Unit,
@@ -140,7 +157,9 @@ fun SettingsScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var showChangePwdDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     var showAppInfoDialog by remember { mutableStateOf(false) }
+    var showFailedLogDialog by remember { mutableStateOf(false) }
     var showHiddenVaultDialog by remember { mutableStateOf(false) }
     var showDeleteVaultDialog by remember { mutableStateOf(false) }
     var infoTapCount by remember { mutableIntStateOf(0) }
@@ -501,6 +520,60 @@ fun SettingsScreen(
                 )
             }
 
+            // Delete originals after import policy card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsIconBadge(Icons.Outlined.DeleteSweep)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.settings_del_import_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VaultColors.TextPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_del_import_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VaultColors.TextSecondary
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        DeleteAfterImportPolicy.KEEP to stringResource(R.string.settings_del_import_keep),
+                        DeleteAfterImportPolicy.ASK to stringResource(R.string.settings_del_import_ask),
+                        DeleteAfterImportPolicy.AUTO to stringResource(R.string.settings_del_import_auto)
+                    ).forEach { (policy, label) ->
+                        val selected = deleteAfterImportPolicy == policy
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectDeleteAfterImportPolicy(policy) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = VaultColors.SurfaceElevated,
+                                labelColor = VaultColors.TextSecondary,
+                                selectedContainerColor = VaultColors.PrimaryDark,
+                                selectedLabelColor = VaultColors.Primary
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = VaultColors.Border,
+                                selectedBorderColor = VaultColors.Primary.copy(alpha = 0.6f)
+                            )
+                        )
+                    }
+                }
+            }
+
             // Change Master Password row
             Row(
                 modifier = Modifier
@@ -570,8 +643,109 @@ fun SettingsScreen(
                 )
             }
 
+            // App language selector (System default + 7 built-in languages via native endonyms)
+            val currentLanguageLabel = SUPPORTED_LANGUAGES
+                .firstOrNull { it.first == selectedLanguageTag }
+                ?.second
+                ?: stringResource(R.string.settings_language_system)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .clickable { showLanguageDialog = true }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SettingsIconBadge(Icons.Outlined.Language)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_language_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VaultColors.TextPrimary
+                    )
+                    Text(
+                        text = currentLanguageLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VaultColors.TextSecondary
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = null,
+                    tint = VaultColors.TextSecondary
+                )
+            }
+
             Spacer(modifier = Modifier.height(6.dp))
             SettingsSectionLabel(stringResource(R.string.settings_section_backup))
+
+            // Vault Doctor & Storage Analyzer entry
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaultColors.Surface)
+                    .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOpenVaultDoctor)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SettingsIconBadge(Icons.Outlined.HealthAndSafety)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_doctor_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VaultColors.TextPrimary
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_doctor_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VaultColors.TextSecondary
+                    )
+                }
+                Icon(Icons.Outlined.ChevronRight, null, tint = VaultColors.TextSecondary)
+            }
+
+            if (isPrimaryVault) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(VaultColors.Surface)
+                        .border(1.dp, VaultColors.Border, RoundedCornerShape(16.dp))
+                        .clickable { showFailedLogDialog = true }
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingsIconBadge(Icons.Outlined.History)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.failed_log_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VaultColors.TextPrimary
+                        )
+                        Text(
+                            text = stringResource(R.string.failed_log_sub),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VaultColors.TextSecondary
+                        )
+                    }
+                    if (failedUnlockLog.isNotEmpty()) {
+                        Text(
+                            text = failedUnlockLog.size.toString(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VaultColors.Danger,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
+                    Icon(Icons.Outlined.ChevronRight, null, tint = VaultColors.TextSecondary)
+                }
+            }
 
             Column(
                 modifier = Modifier
@@ -735,8 +909,27 @@ fun SettingsScreen(
         )
     }
 
+    if (showLanguageDialog) {
+        LanguageSelectionDialog(
+            selectedTag = selectedLanguageTag,
+            onSelect = { tag ->
+                showLanguageDialog = false
+                onSelectLanguage(tag)
+            },
+            onDismiss = { showLanguageDialog = false }
+        )
+    }
+
     if (showAppInfoDialog) {
         AppInfoDialog(onDismiss = { showAppInfoDialog = false })
+    }
+
+    if (showFailedLogDialog) {
+        FailedUnlockLogDialog(
+            events = failedUnlockLog,
+            onClear = onClearFailedUnlockLog,
+            onDismiss = { showFailedLogDialog = false }
+        )
     }
 
     if (showHiddenVaultDialog) {
@@ -782,6 +975,77 @@ fun SettingsScreen(
             onConfirm = onDeleteSecondaryVault
         )
     }
+}
+
+@Composable
+internal fun FailedUnlockLogDialog(
+    events: List<FailedUnlockEvent>,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = VaultColors.SurfaceElevated,
+        title = {
+            HardenDialogWindow()
+            Text(stringResource(R.string.failed_log_title), color = VaultColors.TextPrimary)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.failed_log_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VaultColors.TextSecondary
+                )
+                if (events.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.failed_log_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VaultColors.TextPrimary
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        events.asReversed().forEach { ev ->
+                            val methodLabel = stringResource(
+                                if (ev.method == "BIOMETRIC") R.string.failed_log_method_bio
+                                else R.string.failed_log_method_pwd
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(VaultColors.Surface)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(methodLabel, style = MaterialTheme.typography.labelMedium, color = VaultColors.Danger)
+                                Text(fmt.format(Date(ev.timestampMs)), style = MaterialTheme.typography.bodySmall, color = VaultColors.TextSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_ok), color = VaultColors.Primary)
+            }
+        },
+        dismissButton = {
+            if (events.isNotEmpty()) {
+                TextButton(onClick = onClear) {
+                    Text(stringResource(R.string.failed_log_clear), color = VaultColors.Danger)
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -1319,4 +1583,76 @@ private fun computeStrength(password: String): Float {
     if (password.any { it.isDigit() }) score += 0.15f
     if (password.any { !it.isLetterOrDigit() }) score += 0.15f
     return score.coerceIn(0.05f, 1f)
+}
+
+private val SUPPORTED_LANGUAGES: List<Pair<String?, String>> = listOf(
+    null to "",
+    "en" to "English",
+    "it" to "Italiano",
+    "es" to "Español",
+    "fr" to "Français",
+    "de" to "Deutsch",
+    "zh" to "简体中文",
+    "ru" to "Русский"
+)
+
+@Composable
+private fun LanguageSelectionDialog(
+    selectedTag: String?,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val systemLabel = stringResource(R.string.settings_language_system)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = VaultColors.SurfaceElevated,
+        title = {
+            HardenDialogWindow()
+            Text(
+                text = stringResource(R.string.settings_language_dialog_title),
+                color = VaultColors.TextPrimary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                SUPPORTED_LANGUAGES.forEach { (tag, endonym) ->
+                    val label = if (tag == null) systemLabel else endonym
+                    val isSelected = selectedTag == tag
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSelect(tag) }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { onSelect(tag) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = VaultColors.Primary,
+                                unselectedColor = VaultColors.TextSecondary
+                            )
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (isSelected) VaultColors.Primary else VaultColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel), color = VaultColors.TextSecondary)
+            }
+        }
+    )
 }

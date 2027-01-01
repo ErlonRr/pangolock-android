@@ -103,4 +103,68 @@ class TreeImportPlannerTest {
         assertEquals(2, plan.folders.size)
         assertEquals(2, plan.files.size)
     }
+
+    @Test
+    fun pruneEmptyFoldersBottomUp_deletesAllWhenEmpty() {
+        val folders = listOf(
+            PlannedFolder("root", null, "Root"),
+            PlannedFolder("sub", "root", "Sub"),
+            PlannedFolder("deep", "sub", "Deep")
+        )
+        val remaining = mutableMapOf(
+            "root" to mutableListOf("sub"),
+            "sub" to mutableListOf("deep"),
+            "deep" to mutableListOf<String>()
+        )
+        val deletedOrder = mutableListOf<String>()
+
+        val count = TreeImportPlanner.pruneEmptyFoldersBottomUp(
+            foldersParentFirst = folders,
+            listChildren = { id ->
+                remaining[id].orEmpty().map { childId ->
+                    ExternalTreeNode(childId, childId, "vnd.android.document/directory", true)
+                }
+            },
+            deleteFolder = { id ->
+                deletedOrder += id
+                remaining.values.forEach { it.remove(id) }
+                true
+            }
+        )
+
+        assertEquals(3, count)
+        assertEquals(listOf("deep", "sub", "root"), deletedOrder)
+    }
+
+    @Test
+    fun pruneEmptyFoldersBottomUp_keepsFolderAndAncestorsWithRemainingFiles() {
+        val folders = listOf(
+            PlannedFolder("root", null, "Root"),
+            PlannedFolder("empty_sibling", "root", "Empty"),
+            PlannedFolder("busy_sub", "root", "Busy")
+        )
+        val remaining = mutableMapOf(
+            "root" to mutableListOf("empty_sibling", "busy_sub"),
+            "empty_sibling" to mutableListOf<String>(),
+            "busy_sub" to mutableListOf("failed_file.mp4")
+        )
+        val deleted = mutableListOf<String>()
+
+        val count = TreeImportPlanner.pruneEmptyFoldersBottomUp(
+            foldersParentFirst = folders,
+            listChildren = { id ->
+                remaining[id].orEmpty().map { childId ->
+                    ExternalTreeNode(childId, childId, "video/mp4", false)
+                }
+            },
+            deleteFolder = { id ->
+                deleted += id
+                remaining.values.forEach { it.remove(id) }
+                true
+            }
+        )
+
+        assertEquals(1, count)
+        assertEquals(listOf("empty_sibling"), deleted)
+    }
 }

@@ -1,6 +1,7 @@
 package com.localvault.pangolock.ui
 
 import android.graphics.Bitmap
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -47,13 +48,17 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DriveFolderUpload
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
@@ -63,6 +68,7 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.outlined.VideoFile
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -103,6 +109,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -117,6 +124,7 @@ import com.localvault.pangolock.data.TransferProgress
 import com.localvault.pangolock.data.VaultFolder
 import com.localvault.pangolock.data.VaultItem
 import com.localvault.pangolock.data.VaultMediaType
+import com.localvault.pangolock.data.VaultOrganizer
 import com.localvault.pangolock.data.VaultSortOrder
 import com.localvault.pangolock.player.PlaybackUiState
 
@@ -131,48 +139,70 @@ fun VaultHomeScreen(
     onSetGlobalFilterScope: (Boolean) -> Unit,
     onSelectSortOrder: (VaultSortOrder) -> Unit,
     onToggleViewMode: () -> Unit,
+    onToggleHeroCollapsed: () -> Unit,
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onLockVault: () -> Unit,
     onCreateFolder: (String) -> Unit,
     onRenameFolder: (String, String) -> Unit,
+    onMoveFolder: (String, String?) -> Unit,
     onDeleteFolder: (String) -> Unit,
     onExportFolder: (VaultFolder) -> Unit,
     onImportFiles: () -> Unit,
     onImportFolder: () -> Unit,
+    onNewEncryptedNote: () -> Unit,
     onOpenItem: (VaultItem) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onToggleFavoriteSelected: () -> Unit,
     onRenameItem: (String, String) -> Unit,
     onExportItem: (VaultItem) -> Unit,
+    onExportSelectedItems: () -> Unit,
     onDeleteItem: (String) -> Unit,
     onToggleItemSelection: (String) -> Unit,
     onSelectAllItems: () -> Unit,
     onClearSelection: () -> Unit,
     onMoveItems: (Set<String>, String?) -> Unit,
     onDeleteSelectedItems: () -> Unit,
+    onDismissFailedUnlockBanner: () -> Unit,
+    onClearFailedUnlockLog: () -> Unit,
+    getFolderPathForItem: (VaultItem) -> String,
     onLoadThumbnail: suspend (VaultItem) -> Bitmap?,
     onScrollPositionChanged: (String?, Int, Int) -> Unit,
     getSavedFolderScroll: (String?) -> Pair<Int, Int>,
     onConsumePendingHomeScroll: () -> Unit,
     onCancelTransfer: () -> Unit,
+    onConfirmDeleteOriginals: () -> Unit,
+    onDismissDeleteOriginals: () -> Unit,
     onExpandAudioPlayer: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onStopAudio: () -> Unit,
     onConsumeStatusMessage: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val hostView = LocalView.current
     var showAddSheet by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var folderToRename by remember { mutableStateOf<VaultFolder?>(null) }
+    var folderToMove by remember { mutableStateOf<VaultFolder?>(null) }
     var folderToDelete by remember { mutableStateOf<VaultFolder?>(null) }
     var folderToExport by remember { mutableStateOf<VaultFolder?>(null) }
     var itemToRename by remember { mutableStateOf<VaultItem?>(null) }
+    var itemToInfo by remember { mutableStateOf<VaultItem?>(null) }
     var itemToDelete by remember { mutableStateOf<VaultItem?>(null) }
     var itemToExport by remember { mutableStateOf<VaultItem?>(null) }
     var moveTargetIds by remember { mutableStateOf<Set<String>?>(null) }
     var confirmBulkDelete by remember { mutableStateOf(false) }
+    var confirmBatchExport by remember { mutableStateOf(false) }
+    var showFailedLogDialog by remember { mutableStateOf(false) }
+
+    val toggleSelectWithHaptic: (String) -> Unit = { id ->
+        if (uiState.selectedItemIds.isEmpty()) {
+            hostView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+        onToggleItemSelection(id)
+    }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage ?: return@LaunchedEffect
@@ -307,7 +337,40 @@ fun VaultHomeScreen(
             }
         },
         bottomBar = {
-            if (showAudioMiniPlayer) {
+            if (isSelectionMode) {
+                val singleSelected = if (uiState.selectedItemIds.size == 1) {
+                    val onlyId = uiState.selectedItemIds.first()
+                    uiState.visibleItems.firstOrNull { it.id == onlyId }
+                } else null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(VaultColors.Surface)
+                        .border(1.dp, VaultColors.Primary.copy(alpha = 0.28f))
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DockActionButton(Icons.Outlined.Star, stringResource(R.string.filter_favorites), Color(0xFFFBBF24), onToggleFavoriteSelected)
+                    DockActionButton(Icons.AutoMirrored.Outlined.DriveFileMove, stringResource(R.string.home_btn_move), VaultColors.Primary) {
+                        moveTargetIds = uiState.selectedItemIds
+                    }
+                    DockActionButton(Icons.Outlined.Download, stringResource(R.string.common_export_plaintext).substringBefore(' '), VaultColors.Primary) {
+                        confirmBatchExport = true
+                    }
+                    if (singleSelected != null) {
+                        DockActionButton(Icons.Outlined.Edit, stringResource(R.string.common_rename), VaultColors.TextPrimary) {
+                            itemToRename = singleSelected
+                        }
+                        DockActionButton(Icons.Outlined.Info, stringResource(R.string.info_dialog_title), VaultColors.TextPrimary) {
+                            itemToInfo = singleSelected
+                        }
+                    }
+                    DockActionButton(Icons.Outlined.Delete, stringResource(R.string.common_delete), VaultColors.Danger) {
+                        confirmBulkDelete = true
+                    }
+                }
+            } else if (showAudioMiniPlayer) {
                 DockedAudioMiniPlayer(
                     state = playbackState,
                     onExpand = onExpandAudioPlayer,
@@ -353,7 +416,7 @@ fun VaultHomeScreen(
                     trailingIcon = {
                         if (uiState.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, "Pulisci", tint = VaultColors.TextSecondary)
+                                Icon(Icons.Outlined.Close, stringResource(R.string.common_clear), tint = VaultColors.TextSecondary)
                             }
                         }
                     },
@@ -363,6 +426,36 @@ fun VaultHomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 )
+            }
+
+            // Discreet failed-unlock notice (Primary vault only; zero camera/network)
+            if (uiState.isPrimaryVault && uiState.unreadFailedAttempts > 0 && !isSelectionMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VaultColors.Danger.copy(alpha = 0.14f))
+                        .border(1.dp, VaultColors.Danger.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .clickable { showFailedLogDialog = true }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.WarningAmber, null, tint = VaultColors.Danger, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.failed_banner_msg, uiState.unreadFailedAttempts),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VaultColors.TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onDismissFailedUnlockBanner,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(Icons.Outlined.Close, stringResource(R.string.common_cancel), tint = VaultColors.TextSecondary, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
 
             // Breadcrumbs stay ALWAYS visible inside folders so users never lose spatial context.
@@ -490,6 +583,8 @@ fun VaultHomeScreen(
                                     storageBytes = uiState.totalStorageBytes,
                                     folderCount = uiState.totalFolderCount,
                                     itemCount = uiState.totalItemCount,
+                                    collapsed = uiState.heroCollapsed,
+                                    onToggleCollapse = onToggleHeroCollapsed,
                                     onImportFolder = onImportFolder,
                                     onImportFiles = onImportFiles,
                                     onCreateFolder = { showCreateFolderDialog = true }
@@ -519,6 +614,7 @@ fun VaultHomeScreen(
                                             totalSizeBytes = uiState.folderSizes[folder.id] ?: 0L,
                                             onClick = { onOpenFolder(folder.id) },
                                             onExport = { folderToExport = folder },
+                                            onMove = { folderToMove = folder },
                                             onRename = { folderToRename = folder },
                                             onDelete = { folderToDelete = folder },
                                             modifier = Modifier.weight(1f)
@@ -643,7 +739,7 @@ fun VaultHomeScreen(
                                                     onClick = {
                                                         if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
                                                     },
-                                                    onLongClick = { onToggleItemSelection(item.id) },
+                                                    onLongClick = { toggleSelectWithHaptic(item.id) },
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
@@ -673,7 +769,7 @@ fun VaultHomeScreen(
                                                     onClick = {
                                                         if (isSelectionMode) onToggleItemSelection(item.id) else onOpenItem(item)
                                                     },
-                                                    onLongClick = { onToggleItemSelection(item.id) },
+                                                    onLongClick = { toggleSelectWithHaptic(item.id) },
                                                     onSelect = { onToggleItemSelection(item.id) },
                                                     onToggleFavorite = { onToggleFavorite(item.id) },
                                                     onMove = { moveTargetIds = setOf(item.id) },
@@ -757,6 +853,15 @@ fun VaultHomeScreen(
                     text = stringResource(R.string.home_add_sheet_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = VaultColors.TextPrimary
+                )
+                AddActionRow(
+                    icon = Icons.Outlined.NoteAdd,
+                    title = stringResource(R.string.home_new_note),
+                    subtitle = stringResource(R.string.home_new_note_sub),
+                    onClick = {
+                        showAddSheet = false
+                        onNewEncryptedNote()
+                    }
                 )
                 AddActionRow(
                     icon = Icons.Outlined.CreateNewFolder,
@@ -864,6 +969,76 @@ fun VaultHomeScreen(
         )
     }
 
+    folderToMove?.let { moving ->
+        val blockedIds = remember(moving.id, uiState.allFolders) {
+            VaultOrganizer.collectSubtreeFolderIds(uiState.allFolders, moving.id)
+        }
+        val validTree = remember(uiState.folderTree, blockedIds) {
+            uiState.folderTree.filterNot { it.folder.id in blockedIds }
+        }
+        MoveDestinationDialog(
+            itemCount = 1,
+            titleOverride = stringResource(R.string.home_move_folder_title, moving.name),
+            folderTree = validTree,
+            onDismiss = { folderToMove = null },
+            onSelectDestination = { destId ->
+                folderToMove = null
+                onMoveFolder(moving.id, destId)
+            }
+        )
+    }
+
+    if (confirmBatchExport) {
+        val selectedItems = uiState.visibleItems.filter { it.id in uiState.selectedItemIds }
+        val totalBytes = selectedItems.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        AlertDialog(
+            onDismissRequest = { confirmBatchExport = false },
+            containerColor = VaultColors.SurfaceElevated,
+            title = {
+                HardenDialogWindow()
+                Text(stringResource(R.string.home_export_batch_title, selectedItems.size), color = VaultColors.TextPrimary)
+            },
+            text = {
+                Text(stringResource(R.string.home_export_batch_msg, formatFileSize(totalBytes)), color = VaultColors.TextSecondary)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBatchExport = false
+                    onExportSelectedItems()
+                }) {
+                    Text(stringResource(R.string.common_continue), color = VaultColors.Primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatchExport = false }) {
+                    Text(stringResource(R.string.common_cancel), color = VaultColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    itemToInfo?.let { infoItem ->
+        FileInfoDialog(
+            item = infoItem,
+            folderPath = getFolderPathForItem(infoItem),
+            onDismiss = { itemToInfo = null }
+        )
+    }
+
+    if (showFailedLogDialog) {
+        FailedUnlockLogDialog(
+            events = uiState.failedUnlockLog,
+            onClear = {
+                onClearFailedUnlockLog()
+                showFailedLogDialog = false
+            },
+            onDismiss = {
+                onDismissFailedUnlockBanner()
+                showFailedLogDialog = false
+            }
+        )
+    }
+
     moveTargetIds?.let { ids ->
         MoveDestinationDialog(
             itemCount = ids.size,
@@ -931,6 +1106,50 @@ fun VaultHomeScreen(
             dismissButton = {
                 TextButton(onClick = { itemToExport = null }) {
                     Text(stringResource(R.string.common_cancel), color = VaultColors.TextSecondary)
+                }
+            }
+        )
+    }
+
+    uiState.pendingSourceDelete?.let { candidate ->
+        AlertDialog(
+            onDismissRequest = onDismissDeleteOriginals,
+            containerColor = VaultColors.SurfaceElevated,
+            title = {
+                HardenDialogWindow()
+                Text(stringResource(R.string.delete_originals_title), color = VaultColors.TextPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.delete_originals_msg, candidate.fileUris.size),
+                        color = VaultColors.TextPrimary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (candidate.foldersParentFirst.isNotEmpty()) {
+                        Text(
+                            text = stringResource(R.string.delete_originals_folders_note),
+                            color = VaultColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (candidate.failedCount > 0) {
+                        Text(
+                            text = stringResource(R.string.delete_originals_failed_note, candidate.failedCount),
+                            color = VaultColors.Danger,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirmDeleteOriginals) {
+                    Text(stringResource(R.string.delete_originals_confirm), color = VaultColors.Danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDeleteOriginals) {
+                    Text(stringResource(R.string.delete_originals_keep), color = VaultColors.TextSecondary)
                 }
             }
         )
@@ -1250,7 +1469,7 @@ private fun FileRowCard(
         if (!relativePath.isNullOrBlank()) add(relativePath)
         add(formatFileSize(item.sizeBytes))
         item.durationMs?.takeIf { it > 0L }?.let { add(formatDuration(it)) }
-        if (isCurrentlyPlaying) add("In riproduzione")
+        if (isCurrentlyPlaying) add(stringResource(R.string.status_playing))
     }
 
     Row(
@@ -1448,11 +1667,31 @@ private fun FileActionsMenu(
 }
 
 @Composable
+private fun DockActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = VaultColors.TextPrimary, maxLines = 1)
+    }
+}
+
+@Composable
 private fun MoveDestinationDialog(
     itemCount: Int,
     folderTree: List<FolderTreeNode>,
     onDismiss: () -> Unit,
-    onSelectDestination: (String?) -> Unit
+    onSelectDestination: (String?) -> Unit,
+    titleOverride: String? = null
 ) {
     var query by remember { mutableStateOf("") }
     val normalized = query.trim().lowercase()
@@ -1467,7 +1706,7 @@ private fun MoveDestinationDialog(
         title = {
             HardenDialogWindow()
             Text(
-                text = if (itemCount == 1) stringResource(R.string.home_move_title_one)
+                text = titleOverride ?: if (itemCount == 1) stringResource(R.string.home_move_title_one)
                 else stringResource(R.string.home_move_title_many, itemCount),
                 color = VaultColors.TextPrimary
             )
@@ -1559,10 +1798,39 @@ private fun VaultHeroCard(
     storageBytes: Long,
     folderCount: Int,
     itemCount: Int,
+    collapsed: Boolean,
+    onToggleCollapse: () -> Unit,
     onImportFolder: () -> Unit,
     onImportFiles: () -> Unit,
     onCreateFolder: () -> Unit
 ) {
+    val canCollapse = itemCount > 0
+    if (canCollapse && collapsed) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(VaultColors.HeroGradient)
+                .border(1.dp, VaultColors.Primary.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                .clickable(onClick = onToggleCollapse)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "${formatFileSize(storageBytes)} • $itemCount • AES-256",
+                style = MaterialTheme.typography.labelMedium,
+                color = VaultColors.TextPrimary
+            )
+            Icon(
+                imageVector = Icons.Outlined.ExpandMore,
+                contentDescription = stringResource(R.string.home_hero_expand),
+                tint = VaultColors.Primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1589,16 +1857,28 @@ private fun VaultHeroCard(
                     color = VaultColors.TextSecondary
                 )
             }
-            Text(
-                text = "Offline • AES-256",
-                style = MaterialTheme.typography.labelMedium,
-                color = VaultColors.Primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(VaultColors.Primary.copy(alpha = 0.14f))
-                    .border(1.dp, VaultColors.Primary.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Offline • AES-256",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = VaultColors.Primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(VaultColors.Primary.copy(alpha = 0.14f))
+                        .border(1.dp, VaultColors.Primary.copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+                if (canCollapse) {
+                    IconButton(onClick = onToggleCollapse, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Outlined.ExpandLess,
+                            contentDescription = stringResource(R.string.home_hero_collapse),
+                            tint = VaultColors.TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1735,6 +2015,7 @@ private fun FolderCard(
     totalSizeBytes: Long,
     onClick: () -> Unit,
     onExport: () -> Unit,
+    onMove: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -1793,6 +2074,14 @@ private fun FolderCard(
                 onDismissRequest = { menuExpanded = false },
                 containerColor = VaultColors.SurfaceElevated
             ) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.home_move_folder), color = VaultColors.TextPrimary) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.DriveFileMove, null, tint = VaultColors.Primary) },
+                    onClick = {
+                        menuExpanded = false
+                        onMove()
+                    }
+                )
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.common_export_folder_plaintext), color = VaultColors.TextPrimary) },
                     leadingIcon = { Icon(Icons.Outlined.Download, null, tint = VaultColors.Primary) },

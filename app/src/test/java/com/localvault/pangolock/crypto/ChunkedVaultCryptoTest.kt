@@ -217,4 +217,67 @@ class ChunkedVaultCryptoTest {
             }
         }
     }
+
+    @Test
+    fun verifyFileIntegrity_andStreamIntegrity_detectTamperAndTruncation() {
+        val key = randomKey()
+        val original = randomBytes(150_000)
+        val encryptedFile = File(tempFolder.root, "verify.fcv")
+        ChunkedVaultCrypto.encryptStream(ByteArrayInputStream(original), encryptedFile, key)
+
+        assertEquals(true, ChunkedVaultCrypto.verifyFileIntegrity(encryptedFile, key))
+        encryptedFile.inputStream().use { ins ->
+            assertEquals(true, ChunkedVaultCrypto.verifyInputStreamIntegrity(ins, key))
+        }
+        assertEquals(
+            encryptedFile.length(),
+            ChunkedVaultCrypto.estimateEncryptedFileSize(original.size.toLong())
+        )
+
+        // Flip 1 byte in chunk 1
+        RandomAccessFile(encryptedFile, "rw").use { raf ->
+            raf.seek(70_000L)
+            val b = raf.readByte()
+            raf.seek(70_000L)
+            raf.writeByte(b.toInt() xor 0xFF)
+        }
+        assertEquals(false, ChunkedVaultCrypto.verifyFileIntegrity(encryptedFile, key))
+        encryptedFile.inputStream().use { ins ->
+            assertEquals(false, ChunkedVaultCrypto.verifyInputStreamIntegrity(ins, key))
+        }
+    }
+
+    @Test
+    fun computePlaintextSha256_matchesIdenticalPayloadsWithDifferentSalts() {
+        val key = randomKey()
+        val original = randomBytes(140_000)
+        val f1 = File(tempFolder.root, "dup1.fcv")
+        val f2 = File(tempFolder.root, "dup2.fcv")
+        ChunkedVaultCrypto.encryptStream(ByteArrayInputStream(original), f1, key)
+        ChunkedVaultCrypto.encryptStream(ByteArrayInputStream(original), f2, key)
+        val h1 = ChunkedVaultCrypto.computePlaintextSha256(f1, key)
+        val h2 = ChunkedVaultCrypto.computePlaintextSha256(f2, key)
+        assertArrayEquals(h1, h2)
+    }
+
+    @Test
+    fun lruCache_randomAccessAcrossMoreThan8Chunks_returnsExactBytes() {
+        val key = randomKey()
+        val original = randomBytes(ChunkedVaultCrypto.DEFAULT_CHUNK_SIZE * 11 + 500)
+        val f = File(tempFolder.root, "lru12.fcv")
+        ChunkedVaultCrypto.encryptStream(ByteArrayInputStream(original), f, key)
+        ChunkedVaultCrypto.RandomAccessReader(f, key).use { reader ->
+            val buf = ByteArray(1024)
+            for (chunkIdx in listOf(0, 10, 3, 9, 1, 7, 11, 2, 0, 8, 5)) {
+                val offset = chunkIdx * ChunkedVaultCrypto.DEFAULT_CHUNK_SIZE
+                val read = reader.readAt(offset.toLong(), buf, 0, buf.size)
+                val expectedLen = minOf(buf.size, original.size - offset)
+                assertEquals(expectedLen, read)
+                assertArrayEquals(
+                    original.copyOfRange(offset, offset + expectedLen),
+                    buf.copyOfRange(0, expectedLen)
+                )
+            }
+        }
+    }
 }

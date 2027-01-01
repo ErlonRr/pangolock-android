@@ -112,4 +112,49 @@ class VaultOrganizerTest {
         assertEquals("Italy / Beach", VaultOrganizer.buildRelativeFolderPath(folders, "b", "r"))
         assertEquals("Trips / Italy / Beach", VaultOrganizer.buildRelativeFolderPath(folders, "b", null))
     }
+
+    @Test
+    fun moveFolder_movesSubtreeAndRejectsCycles() {
+        val moved = VaultOrganizer.moveFolder(sampleIndex, "fB", null)
+        assertNull(moved.folders.first { it.id == "fB" }.parentId)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            VaultOrganizer.moveFolder(sampleIndex, "fA", "fA")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VaultOrganizer.moveFolder(sampleIndex, "fA", "fB")
+        }
+    }
+
+    @Test
+    fun setFavoriteForItems_updatesOnlySelected() {
+        val updated = VaultOrganizer.setFavoriteForItems(sampleIndex, setOf("i1", "i3"), true)
+        assertEquals(setOf("i1", "i3"), updated.items.filter { it.isFavorite }.map { it.id }.toSet())
+        val reverted = VaultOrganizer.setFavoriteForItems(updated, setOf("i1"), false)
+        assertEquals(setOf("i3"), reverted.items.filter { it.isFavorite }.map { it.id }.toSet())
+    }
+
+    @Test
+    fun findSizeDuplicateGroups_ignoresZeroByteAndUniqueSizes() {
+        val dupA = item1.copy(id = "d1", sizeBytes = 999L)
+        val dupB = item2.copy(id = "d2", sizeBytes = 999L)
+        val zeroA = item3.copy(id = "z1", sizeBytes = 0L)
+        val zeroB = item4.copy(id = "z2", sizeBytes = 0L)
+        val unique = item4.copy(id = "u1", sizeBytes = 1234L)
+        val groups = VaultOrganizer.findSizeDuplicateGroups(listOf(dupA, dupB, zeroA, zeroB, unique))
+        assertEquals(1, groups.size)
+        assertEquals(setOf("d1", "d2"), groups.first().map { it.id }.toSet())
+    }
+
+    @Test
+    fun computeRecursiveFolderStats_handlesCyclesWithoutOverflow() {
+        val f1 = VaultFolder("f1", "f2", "One", 1L)
+        val f2 = VaultFolder("f2", "f1", "Two", 2L)
+        val i1 = item1.copy(id = "i1", folderId = "f1", sizeBytes = 100L)
+        val i2 = item2.copy(id = "i2", folderId = "f2", sizeBytes = 250L)
+        val stats = VaultOrganizer.computeRecursiveFolderStats(listOf(f1, f2), listOf(i1, i2))
+        assertEquals(2, stats.size)
+        assertEquals(true, (stats["f1"]?.recursiveBytes ?: 0L) >= 100L)
+        assertEquals(true, (stats["f2"]?.recursiveBytes ?: 0L) >= 250L)
+    }
 }

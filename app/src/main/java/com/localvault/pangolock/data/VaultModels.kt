@@ -72,7 +72,19 @@ data class VaultItem(
     val isFavorite: Boolean = false
 )
 
+data class VaultPerVaultPrefs(
+    val viewMode: Int = 0,
+    val sortOrderName: String = VaultSortOrder.DATE_DESC.name,
+    val showThumbnails: Boolean = true,
+    val fastScrollOnLeft: Boolean = false,
+    val readingKeepScreenSeconds: Int = 0,
+    val panicShakeLock: Boolean = false,
+    val deleteAfterImportPolicyName: String = DeleteAfterImportPolicy.ASK.name,
+    val heroCollapsed: Boolean = false
+)
+
 data class VaultIndex(
     val folders: List<VaultFolder> = emptyList(),
-    val items: List<VaultItem> = emptyList()
+    val items: List<VaultItem> = emptyList(),
+    val prefs: VaultPerVaultPrefs? = null
 )
